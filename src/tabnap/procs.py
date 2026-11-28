@@ -200,6 +200,26 @@ def _proc_start_epoch(pid):
         return None
 
 
+_BOOT = []
+
+
+def boot_time():
+    """When the machine last booted (epoch seconds); 0 if unknown."""
+    if not _BOOT:
+        t = 0
+        if sys.platform == "darwin":
+            m = re.search(r"sec = (\d+)", run(["sysctl", "-n", "kern.boottime"]) or "")
+            t = int(m.group(1)) if m else 0
+        else:
+            try:
+                with open("/proc/stat") as fh:
+                    t = next((int(l.split()[1]) for l in fh if l.startswith("btime ")), 0)
+            except OSError:
+                pass
+        _BOOT.append(t)
+    return _BOOT[0]
+
+
 def alive(pid):
     try:
         os.kill(pid, 0)

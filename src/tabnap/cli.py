@@ -18,6 +18,7 @@
   tabnap config             show every setting; `tabnap config set <key> <value>` changes one (applied live)
   tabnap doctor             check what tabnap can see
   tabnap snapshot           the newest crash snapshot as paste-able resume commands
+  tabnap snapshot --before-boot   the last one written before this boot (after a crash)
   tabnap start | stop       start the daemon now and at login / stop it (no questions asked)
   tabnap restart            restart the daemon (after editing the config)
   tabnap daemon             run in the foreground (what install runs)
@@ -249,8 +250,8 @@ def report_reload(result, key=None):
         print(f"{what}; applied now.")
 
 
-def cmd_snapshot():
-    """Print the newest crash snapshot as commands you can paste, one tab per line."""
+def cmd_snapshot(before_boot=False):
+    """Print the newest crash snapshot (or the last one before this boot) as commands to paste, one tab per line."""
     import glob
     import re
     cfg = config.load()
@@ -260,10 +261,17 @@ def cmd_snapshot():
     files = sorted(glob.glob(os.path.join(cfg.snapshot_dir, pattern)))
     if not files:
         raise SystemExit(f"No snapshots in {cfg.snapshot_dir} yet (one is written every {cfg.snapshot_minutes:g} min).")
-    with open(files[-1]) as fh:
+    boot = procs.boot_time()
+    older = [f for f in files if boot and os.path.getmtime(f) < boot]
+    if before_boot and not older:
+        raise SystemExit("No snapshot from before this boot.")
+    path = older[-1] if before_boot else files[-1]
+    with open(path) as fh:
         rows = json.load(fh)
     from tabnap.engine import cd_arg
-    print(f"# {files[-1]}: {len(rows)} sessions. Open a tab per line and paste it.")
+    print(f"# {path}: {len(rows)} sessions. Open a tab per line and paste it.")
+    if not before_boot and older and older[-1] != path:
+        print(f"# After a crash? The last snapshot before this boot is {older[-1]} (tabnap snapshot --before-boot).")
     for r in rows:
         if r.get("command"):
             print(f"cd {cd_arg(r['cwd'])} && {r['command']}    # {r.get('title') or ''}{' (was hibernated)' if r.get('hibernated') else ''}")
@@ -343,7 +351,7 @@ def main(argv=None):
     if cmd == "doctor":
         return cmd_doctor()
     if cmd == "snapshot":
-        return cmd_snapshot()
+        return cmd_snapshot(before_boot="--before-boot" in args)
     if cmd == "install":
         from tabnap import wizard
         return wizard.run(assume_yes="--yes" in args or "-y" in args)

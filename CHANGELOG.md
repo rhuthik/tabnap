@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Snapshots: the last one written before a crash or reboot is always kept, and
+  `tabnap snapshot --before-boot` prints it. Before, three new snapshots after the reboot pushed it out.
 - Tab groups. `[groups]` rules (`name = regex` matched against the tab title or folder) file
   sessions into iTerm2 tab groups. A group collapses once all its tabs are hibernated and expands
   when one wakes (`features.collapse_groups`). The panel and `tabnap top` show group headings, and

@@ -839,8 +839,15 @@ class Engine:
             json.dump(rows, fh, indent=1)
         os.replace(path + ".tmp", path)
         pattern = re.sub(r"%[a-zA-Z]", "*", self.cfg.snapshot_name)
-        for old in sorted(glob.glob(os.path.join(self.cfg.snapshot_dir, pattern)))[:-max(1, self.cfg.snapshot_keep)]:
-            os.remove(old)
+        files = sorted(glob.glob(os.path.join(self.cfg.snapshot_dir, pattern)))
+        keep = set(files[-max(1, self.cfg.snapshot_keep):])
+        boot = procs.boot_time()
+        before_boot = [f for f in files if boot and os.path.getmtime(f) < boot]
+        if before_boot:
+            keep.add(before_boot[-1])  # the last picture before a crash or reboot: what you'd want back
+        for old in files:
+            if old not in keep:
+                os.remove(old)
 
     async def run_snapshots(self):
         if not self.cfg.snapshot_dir:

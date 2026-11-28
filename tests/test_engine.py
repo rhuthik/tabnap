@@ -116,6 +116,22 @@ class AdoptAndSnapshot(unittest.TestCase):
         rows = json.load(open(newest))
         self.assertEqual({r["session_id"] for r in rows}, {"s1", "s2"})
 
+    def test_prune_keeps_the_last_snapshot_before_boot(self):
+        e, _ = engine_with(FakeAgent())
+        d = e.cfg.snapshot_dir = tempfile.mkdtemp()
+        e.cfg.snapshot_keep, e.cfg.snapshot_name = 2, "snap-%Y%m%d-%H%M.json"
+        names = ["snap-20260101-0000.json", "snap-20260101-0001.json", "snap-20260101-0002.json", "snap-20260101-0003.json"]
+        for i, n in enumerate(names):
+            open(os.path.join(d, n), "w").write("[]")
+            os.utime(os.path.join(d, n), (1000 + i, 1000 + i))
+        with mock.patch("tabnap.engine.procs.boot_time", return_value=1001.5):  # booted after the 2nd file
+            e.write_snapshot()
+        left = sorted(os.listdir(d))
+        self.assertIn(names[1], left)       # newest from before boot: kept
+        self.assertNotIn(names[0], left)    # older pre-boot ones still pruned
+        self.assertEqual(len(left), 3)      # 2 newest + the pre-boot one
+
+
 
 class AwakeCap(unittest.TestCase):
     def test_longest_idle_go_first_and_blocked_ones_stay(self):

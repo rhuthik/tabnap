@@ -66,7 +66,7 @@ Drop `[iterm]` on Linux or if you only use tmux.
 | `tabnap panel` | the session panel in your browser |
 | `tabnap start` / `stop` / `restart` | run the daemon now and at login / stop it / restart after a config edit |
 | `tabnap doctor` | what tabnap can see, if something looks off |
-| `tabnap snapshot` | the latest crash snapshot as paste-able `cd … && claude --resume …` lines |
+| `tabnap snapshot` | the latest crash snapshot as paste-able `cd … && claude --resume …` lines (`--before-boot`: the last one before a crash or reboot, which is always kept) |
 
 **tmux:** `prefix + N` opens the session list in a popup. Hibernated windows show `zz <title>` in the status line.
 
