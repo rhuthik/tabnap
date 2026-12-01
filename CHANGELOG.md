@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 0.2.0
+## 0.2.0 (2026-12-01)
 
 - **Tabnap window** (macOS): setup, a walkthrough, updates and the session list in one native window. The
   installer opens it: it checks for Claude Code / Codex, installs iTerm2 with Homebrew, turns on the Python
