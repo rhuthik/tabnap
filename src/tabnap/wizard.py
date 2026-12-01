@@ -109,7 +109,7 @@ def run(assume_yes=False):
     if iterm_installed():
         wants_iterm = p.ask("Set up iTerm2 (tab decorations, a sidebar panel, a status bar button)?", True)
         if wants_iterm:
-            c.title_spinner = p.ask("  Animate the titles of working tabs?", c.title_spinner)
+            c.title_spinner = p.ask("  Mark the titles of working tabs with ●?", c.title_spinner)
             c.tab_icon = p.ask("  Show a sleeping icon on hibernated tabs?", c.tab_icon)
             if not iterm_api_enabled() and p.ask("  tabnap needs iTerm2's Python API. Turn it on now?", True):
                 subprocess.run(["defaults", "write", "com.googlecode.iterm2", "EnableAPIServer", "-bool", "true"])

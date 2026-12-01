@@ -26,8 +26,8 @@ from tabnap.terminals.base import PLACEHOLDER_TITLES, Pane, Terminal, is_shell
 TOGGLE_INVOCATION = "tabnap_toggle(session_id: id)"
 BAR_VAR = "user.tabnap_bar"
 TOOL_ID = "io.github.tabnap.panel"
-SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
-SPIN_SECONDS = 0.3
+WORKING_GLYPH = "●"
+MARK_SECONDS = 1.0
 PURPLE = "#a89de0"
 PULSE_RGB = (196, 132, 40)
 
@@ -69,7 +69,6 @@ class ITerm(Terminal):
         self.ttys = {}       # session id -> tty
         self.looks = {}      # session id -> last Look, for the spinner
         self.base_props = {} # (profile guid, key) -> value in the tab's own profile, to restore on wake
-        self.frame = 0
         self.icon = ICON_PATH
         # shortcut: iTerm2 reports group colors in Display P3, so a color we set never reads back equal;
         # we color each group once per run instead of comparing — revisit if iTerm2 returns sRGB.
@@ -104,10 +103,9 @@ class ITerm(Terminal):
         # can call this function, and its title can interpolate \(user.tabnap_bar).
         @iterm2.RPC
         async def tabnap_toggle(session_id=iterm2.Reference("id")):
-            try:
-                await engine.toggle(f"{self.prefix}:{session_id}")
-            except Exception as e:  # pylint: disable=broad-except
-                log(f"status bar click: {e}")
+            # Return at once: iTerm2 gives up on a button's function after ~5s, and a hibernate takes
+            # longer. engine.click shows progress and any refusal in the tab's status bar.
+            asyncio.ensure_future(engine.click(f"{self.prefix}:{session_id}"))
 
         await tabnap_toggle.async_register(self.conn)
         await iterm2.tool.async_register_web_view_tool(
@@ -121,7 +119,7 @@ class ITerm(Terminal):
         if "iterm.group_colors" in changed_keys:
             self.colored.clear()  # repaint every group on the next scan
         if "features.title_spinner" in changed_keys and not cfg.title_spinner:
-            for sid, look in list(self.looks.items()):  # put plain titles back on tabs mid-spin
+            for sid, look in list(self.looks.items()):  # put plain titles back on marked tabs
                 s = self.app.get_session_by_id(sid)
                 if s and look.state == "working" and look.title:
                     await self.set_name(s, look.title)
@@ -305,7 +303,7 @@ class ITerm(Terminal):
             stale = pane.name == self.my_names.get(sid) or strip_glyph(pane.name) in PLACEHOLDER_TITLES
             want = f"{look.idle_glyph} {look.title}".strip()
             if stale and pane.name != want:
-                await self.set_name(s, want)  # a spinner frame outlived the turn, or iTerm reset the name
+                await self.set_name(s, want)  # our working mark outlived the turn, or iTerm reset the name
 
     async def pulse(self, pane, on):
         s = self.session(pane)
@@ -361,6 +359,15 @@ class ITerm(Terminal):
                     name, list(tabs.values()), iterm2.Color.from_hex(self.group_color(name)))
                 self.colored.add(group.group_id)
 
+    async def ungroup(self, panes):
+        if not self.groups_supported():
+            return
+        for pane in panes:
+            s = self.session(pane)
+            _, tab = self.app.get_window_and_tab_for_session(s) if s else (None, None)
+            if tab and tab.tab_group:
+                await tab.async_remove_from_tab_group()
+
     async def set_collapsed(self, group_id, collapsed):
         if not self.groups_supported():
             return
@@ -405,10 +412,11 @@ class ITerm(Terminal):
         await asyncio.gather(self.run_spinner(), self.run_keystrokes())
 
     async def run_spinner(self):
-        """Animate the title of working tabs. Claude titles itself '✳ <title>' when idle and plain
-        '<title>' while working, so only working tabs need a glyph from us."""
+        """Mark the title of working tabs. Claude titles itself '✳ <title>' when idle and plain
+        '<title>' while working, so only working tabs need a glyph from us. The glyph is static and
+        set only when the title differs: every rename makes iTerm2 reload the session's profile and
+        redraw the whole tab bar, which an animated spinner did ~3 times a second per working tab."""
         while self.up:
-            self.frame = (self.frame + 1) % len(SPINNER)
             for sid, look in list(self.looks.items()):
                 if look.state != "working" or not self.cfg.title_spinner:
                     continue
@@ -420,11 +428,12 @@ class ITerm(Terminal):
                     if current != self.my_names.get(sid) and look.idle_glyph and current.startswith(look.idle_glyph):
                         look.state = "idle"  # the agent just went idle; leave its title alone
                         continue
-                    if look.title:
-                        await self.set_name(s, f"{SPINNER[self.frame]} {look.title}")
+                    want = f"{WORKING_GLYPH} {look.title}"
+                    if look.title and current != want:
+                        await self.set_name(s, want)
                 except Exception:  # pylint: disable=broad-except
                     pass
-            await asyncio.sleep(SPIN_SECONDS)
+            await asyncio.sleep(MARK_SECONDS)
 
     async def run_keystrokes(self):
         async with iterm2.KeystrokeMonitor(self.conn) as mon:

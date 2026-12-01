@@ -38,6 +38,21 @@ def resume_arg(argv):
     return None
 
 
+def project_dir(transcript, cwd, argv):
+    """The folder a conversation belongs to. Claude files a transcript under projects/<that folder with
+    every non-alphanumeric character turned into ->, and resuming from any other folder doesn't find it.
+    A wrapper can start claude somewhere else and pass the real folder with --add-dir."""
+    if not transcript:
+        return cwd
+    slug = os.path.basename(os.path.dirname(transcript))
+    dirs = [cwd] + [argv[i + 1] for i, a in enumerate(argv[:-1]) if a == "--add-dir"]
+    dirs += [a.split("=", 1)[1] for a in argv if a.startswith("--add-dir=")]
+    for d in dirs:
+        if d and re.sub(r"[^A-Za-z0-9]", "-", d.rstrip("/")) == slug:
+            return d
+    return cwd
+
+
 def transcript_title(transcript):
     """The session's title as Claude shows it: the latest /rename, else its generated title."""
     try:
@@ -135,7 +150,8 @@ class Claude(Agent):
         hits = glob.glob(os.path.join(config_dir, "projects", "*", f"{sid}.jsonl"))
         raw = meta.get("status") or "idle"
         status = {"busy": "working", "idle": "idle"}.get(raw, "waiting" if "wait" in raw else "working")
-        live = Live(self, pid, session_id=sid, transcript=hits[0] if hits else None, cwd=meta.get("cwd"),
+        cwd = project_dir(hits[0] if hits else None, meta.get("cwd"), argv)
+        live = Live(self, pid, session_id=sid, transcript=hits[0] if hits else None, cwd=cwd,
                     status=status, status_at=(meta.get("statusUpdatedAt") or 0) / 1000,
                     extra={"config_dir": config_dir, "argv": argv})
         live.resume = self.resume_command(cfg, sid, argv, live.extra)

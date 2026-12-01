@@ -7,6 +7,7 @@
   tabnap hibernate --idle   put every idle session to sleep (pinned, focused and busy ones stay awake)
   tabnap hibernate --group <name>   the same, for one tab group
   tabnap group <name> <tab>...   put these tabs in group <name> (moves them out of any other group)
+  tabnap ungroup <tab>...   take these tabs out of their group (they stay out)
   tabnap groups             tab groups and suggested rules from your open tabs (--apply saves the suggestions)
   tabnap wake <tab>
   tabnap refresh <tab>      hibernate + wake: same conversation, fresh process (drops leaked memory)
@@ -331,6 +332,10 @@ def main(argv=None):
         return print(f"{args[1]}: {len(result['slept'])} put to sleep, {len(result['skipped'])} left awake.")
     if cmd == "groups":
         return cmd_groups(args)
+    if cmd == "ungroup" and args:
+        rows = [resolve(a) for a in args]
+        api("/api/groups", body={"": [r["id"] for r in rows]})
+        return print("ungrouped: " + ", ".join(r["title"] for r in rows))
     if cmd == "group" and len(args) >= 2:
         rows = [resolve(a) for a in args[1:]]
         api("/api/groups", body={args[0]: [r["id"] for r in rows]})

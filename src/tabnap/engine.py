@@ -13,6 +13,8 @@ import traceback
 
 from tabnap import groups, procs
 from tabnap.agents import BY_NAME, top_level
+from tabnap.agents.base import Live
+from tabnap.agents.claude import project_dir as claude_project_dir
 from tabnap.config import STATE_DIR, STATE_FILE
 from tabnap.terminals.base import PLACEHOLDER_TITLES, Look, is_shell
 
@@ -22,6 +24,8 @@ PULSE_SECONDS = 0.8
 SUGGEST_SECONDS = 20
 GROUP_SETTLE_SECONDS = 15  # iTerm2 takes a moment to report a tab we just filed as grouped
 GROUP_FORGET_DAYS = 60     # forget the group of a conversation not seen for this long
+AWAKE_SEEN_SECONDS = 60    # how stale a running session's "last seen" may get on disk
+NOTICE_SECONDS = 10        # how long a refused click's reason stays in the tab's status bar
 CAP_MIN_IDLE = 5  # minutes a session must be idle before max_awake may put it to sleep
 GLYPH_RE = re.compile(r"^[^\w\s(\[\"'`]{1,2}\s+")
 
@@ -96,6 +100,7 @@ def load_state(path=None):
     st.setdefault("suggested", {}) # agent session id -> {group, answer}: Claude's group pick and your answer
     st.setdefault("keep", {})      # agent session id -> don't ask "still need this tab?" before this time
     st.setdefault("closed", [])    # hibernated tabs closed from the panel, with their resume commands
+    st.setdefault("awake", {})     # pane key -> running session + resume command, so a reboot can't lose it
     return st
 
 
@@ -130,6 +135,8 @@ class Engine:
         self.quiet_until = {}     # pane key -> no "needs you" before this (a resumed agent settles first)
         self.needs = {}           # pane key -> "done" | "waiting": finished or blocked while you were elsewhere
         self.lit = set()          # pane keys whose pulse is on
+        self.titled = {}          # pane key -> (session id, title) we last decorated the tab with
+        self.notice = {}          # pane key -> (status bar text, until): click feedback that beats the usual bar
         self.snap_lock = threading.Lock()
         self.retry_at = {}        # terminal -> when to try connecting again
         self.mem_wanted = None    # asyncio.Event: a new agent pid has no memory sample yet
@@ -160,6 +167,11 @@ class Engine:
         if t:
             return t
         name = strip_glyph(pane.name)
+        owner, owned = self.titled.get(pane.key, (None, None))
+        # The tab's name may still be one we gave an earlier conversation in this tab (or our zz / … marks);
+        # a new conversation without a title of its own must not inherit it.
+        if (pane.name or "").lstrip().startswith(("zz ", "… ")) or (owner and owner != live.session_id and name == owned):
+            name = ""
         return name if name not in PLACEHOLDER_TITLES else (live.cwd or "").rstrip("/").split("/")[-1] or live.agent.label
 
     def context(self, agent, transcript):
@@ -218,15 +230,20 @@ class Engine:
                 hib = self.state["tabs"].get(pane.key)
                 if found:
                     pid, agent = found
-                    if hib:
-                        await self.on_woke(pane, hib)
                     info = agent.inspect(pid, self.cfg, frozenset(claimed))
+                    if hib:
+                        await self.agent_started(pane, info)
                     if info.session_id:
                         claimed.add(info.session_id)
                     if info.pid not in self.mem and self.mem_wanted:
                         self.mem_wanted.set()
                     row = await self.awake_row(pane, info, table, kids, now)
                     live[pane.key] = (pane, info, row.pop("_facts"))
+                    if info.session_id and info.confident and info.resume:
+                        self.remember_awake(pane, {
+                            "agent": agent.name, "session_id": info.session_id, "cwd": info.cwd, "command": info.resume,
+                            "title": row["title"], "config_dir": info.extra.get("config_dir"),
+                            "transcript": info.transcript})
                     rows.append(row)
                 elif pane.key in self.acting:
                     # Mid-hibernate: the agent has exited but the record isn't written yet. Keep its row.
@@ -234,6 +251,8 @@ class Engine:
                 elif hib:
                     rows.append(await self.hibernated_row(pane, hib, now))
                 else:
+                    if pane.key in self.state["awake"]:
+                        await self.agent_gone(pane)
                     await self.undecorate(pane)
         existing = set(panes)
         for term in seen_terms:
@@ -301,6 +320,9 @@ class Engine:
             bar = f"✳ Idle {fmt_minutes(idle_min)} · sleeps in {fmt_minutes(left)} · Hibernate"
         else:
             bar = f"✳ Idle {fmt_minutes(idle_min or 0)} · Hibernate"
+        bar = self.bar(key, bar)
+        if info.session_id:
+            self.titled[key] = (info.session_id, title)
         await pane.term.apply(pane, Look(state=status, title=title, agent=agent.name, idle_glyph=agent.idle_glyph,
                                          sets_title=agent.sets_title, bar=bar))
         return {
@@ -321,11 +343,20 @@ class Engine:
         if hib.get("waking_at") and not waking:
             hib.pop("waking_at")  # the resume command never started the agent; back to hibernated
             save_state(self.state)
+        agent = BY_NAME.get(hib["agent"])
+        transcript = hib.get("transcript")
+        if agent and transcript and agent.name != "codex":
+            # Saved before the conversation had a title (or renamed since): the transcript says what it is now.
+            t = self.cached("title", transcript, lambda: agent.title(Live(agent, None, transcript=transcript)))
+            if t and t != hib["title"]:
+                hib["title"] = t
+                save_state(self.state)
+        self.titled[pane.key] = (hib["session_id"], hib["title"])
         text = f"hibernated {fmt_minutes(asleep)} · {hib['freed_mb']} MB freed"
-        bar = "… Waking" if waking else f"zz Hibernated {fmt_minutes(asleep)} · {hib['freed_mb']} MB freed · ▶ Wake"
+        bar = self.bar(pane.key, "… Waking" if waking else
+                       f"zz Hibernated {fmt_minutes(asleep)} · {hib['freed_mb']} MB freed · ▶ Wake")
         await pane.term.apply(pane, Look(state="waking" if waking else "hibernated", title=hib["title"],
                                          agent=hib["agent"], status_text=text, bar=bar))
-        agent = BY_NAME.get(hib["agent"])
         return {"id": pane.key, "terminal": pane.term.kind, "agent": hib["agent"], "title": hib["title"],
                 "state": "waking" if waking else "hibernated", "detail": None, "mem_mb": 0,
                 "freed_mb": hib["freed_mb"], "asleep_min": round(asleep),
@@ -351,6 +382,10 @@ class Engine:
         now = time.time()
         mem = self.state["groups"]
         rules = groups.compile_rules(self.cfg.groups)
+        existing = set(panes).union(*[t.all_keys or () for t in self.terminals if t.up])
+
+        def other_tab(m, pane):  # the remembered tab still exists and isn't this one: a duplicate, not a move
+            return m.get("pane") != pane.key and m.get("pane") in existing
         todo, changed = {}, False
         for r in rows:
             pane, sid = panes.get(r["id"]), r.get("session_id")
@@ -363,6 +398,8 @@ class Engine:
                 continue
             m = mem.get(sid)
             if pane.group:
+                if m and other_tab(m, pane):
+                    continue
                 if not m or m.get("group") != pane.group or m.get("pane") != pane.key:
                     mem[sid] = {"group": pane.group, "pane": pane.key, "at": now}
                     changed = True
@@ -373,8 +410,8 @@ class Engine:
                     todo.setdefault((pane.term, name), []).append(pane)
                     mem[sid] = {"group": name, "pane": pane.key, "at": now}
                     changed = True
-            elif not m.get("group"):
-                continue  # you took it out of its group; leave it out
+            elif not m.get("group") or other_tab(m, pane):
+                continue  # you took it out of its group (leave it out), or it's also open in another tab
             elif m.get("pane") != pane.key:  # same conversation, new tab: put it back
                 todo.setdefault((pane.term, m["group"]), []).append(pane)
                 m.update(pane=pane.key, at=now)
@@ -410,7 +447,8 @@ class Engine:
                 await gkey[0].set_collapsed(gkey[1], want)
 
     async def assign_groups(self, mapping):
-        """File tabs into groups by hand: {group name: [pane keys]}. Moves a tab out of any group it's in."""
+        """File tabs into groups by hand: {group name: [pane keys]}. Moves a tab out of any group it's in;
+        the name "" takes tabs out of their group (and they stay out)."""
         if not isinstance(mapping, dict) or not all(isinstance(v, list) for v in mapping.values()):
             raise ActionError("expected {group: [tab ids]}")
         sids = {r["id"]: r.get("session_id") for r in self.rows}
@@ -422,12 +460,12 @@ class Engine:
             for k in keys:
                 by_term.setdefault(self.panes[k].term, []).append(self.panes[k])
             for term, panes in by_term.items():  # one call per group, so a new group is created once
-                await term.set_group(panes, str(name))
+                await (term.set_group(panes, str(name)) if name else term.ungroup(panes))
             self.grouped.update(keys)
             for k in keys:
                 if sids.get(k):
                     self.state["groups"][sids[k]] = {"group": str(name), "pane": k, "at": time.time()}
-            log(f"filed {len(keys)} tab(s) into group {name} by hand")
+            log(f"filed {len(keys)} tab(s) into group {name} by hand" if name else f"took {len(keys)} tab(s) out of their group")
         save_state(self.state)
         self.nudge()
 
@@ -529,8 +567,52 @@ class Engine:
         prompt = ((agent.context(transcript) if agent and transcript else {}) or {}).get("prompt", "")
         return groups.classify(self.cfg.suggest_command, members, row["title"], row.get("cwd"), prompt, config_dir)
 
-    async def on_woke(self, pane, hib):
-        log(f"woke {hib['session_id']} ({hib['title']})")
+    def remember_awake(self, pane, rec, now=None):
+        """Keep the resume command of a running session on disk. Rewritten when something changes, and
+        at most once a minute otherwise (seen_at only has to be close enough to compare with boot time)."""
+        now = now or time.time()
+        cur = self.state["awake"].get(pane.key)
+        if cur and all(cur.get(k) == v for k, v in rec.items()) and now - cur.get("seen_at", 0) < AWAKE_SEEN_SECONDS:
+            return
+        self.state["awake"][pane.key] = {**rec, "seen_at": now}
+        save_state(self.state)
+
+    async def agent_gone(self, pane):
+        """A tab whose agent was running last time we looked has a shell instead. If the agent was last
+        seen before the machine booted, the reboot killed it: the tab comes back hibernated, its resume
+        command pre-typed. Otherwise you quit it, and there's nothing to keep."""
+        rec = self.state["awake"].pop(pane.key)
+        if rec.get("seen_at", 0) < procs.boot_time():
+            self.state["tabs"][pane.key] = {
+                "agent": rec["agent"], "session_id": rec["session_id"], "cwd": rec["cwd"] or os.path.expanduser("~"),
+                "command": rec["command"], "config_dir": rec.get("config_dir"), "transcript": rec.get("transcript"),
+                "title": rec["title"], "hibernated_at": rec["seen_at"], "freed_mb": 0, "reason": "reboot"}
+            log(f"{rec['agent']} {rec['session_id']} ('{rec['title']}') was running when the machine went down; "
+                f"tab is now hibernated with its resume command")
+            if await pane.term.shell_ready(pane):
+                await pane.term.send(pane, f"\x15cd {cd_arg(self.state['tabs'][pane.key]['cwd'])} && {rec['command']}")
+        save_state(self.state)
+
+    async def agent_started(self, pane, info):
+        """An agent is running in a tab we hold hibernated. Its own conversation: that's a wake. Another
+        one (you typed plain `claude`, or resumed something else there): the hibernated conversation moves
+        to the closed list with its resume command instead of vanishing. Not known yet: decide next tick."""
+        hib = self.state["tabs"].get(pane.key)
+        if not hib:
+            return
+        if not hib.get("session_id") or info.session_id == hib["session_id"]:
+            return await self.on_woke(pane, hib)
+        if not info.session_id:
+            return
+        self.state["closed"] = (self.state["closed"] + [{**hib, "reason": "replaced", "closed_at": time.time()}])[-100:]
+        log(f"{hib['agent']} {info.session_id} started in the tab of hibernated {hib['session_id']} "
+            f"({hib['title']}); kept that one in the closed list, resume: {hib['command']}")
+        await self.on_woke(pane, hib, quiet=True)
+
+    async def on_woke(self, pane, hib, quiet=False):
+        if not quiet:
+            log(f"woke {hib['session_id']} ({hib['title']})")
+        self.notice.pop(pane.key, None)
         self.prev_status.pop(pane.key, None)  # a resumed agent's start-up status changes aren't a finished turn
         self.prev_status_at.pop(pane.key, None)
         self.quiet_until[pane.key] = time.time() + 20
@@ -647,6 +729,7 @@ class Engine:
                 "transcript": info.transcript if sid and sid == info.session_id else None,
                 "title": title, "hibernated_at": time.time(), "freed_mb": freed, "reason": reason,
             }
+            self.state["awake"].pop(key, None)
             save_state(self.state)
             await self.leave_resume_ready(pane, agent, lines, cwd, command, freed)
             log(f"hibernated ({reason}) {agent.name} {sid} '{title}' freed ~{freed} MB")
@@ -742,6 +825,12 @@ class Engine:
             raise ActionError("already waking")
         if not await pane.term.shell_ready(pane):
             raise ActionError("the tab is running something else; finish it first")
+        if hib["agent"] == "claude" and hib.get("transcript"):
+            # Records saved before project_dir() existed can name a folder Claude won't find the conversation from.
+            try:
+                hib["cwd"] = claude_project_dir(hib["transcript"], hib["cwd"], shlex.split(hib["command"]))
+            except ValueError:
+                pass
         hib["waking_at"] = time.time()
         save_state(self.state)
         await self.hibernated_row(pane, hib, time.time())  # waking look first: it must land before the agent starts
@@ -771,12 +860,35 @@ class Engine:
         await self.wake(key)
 
     async def toggle(self, key):
-        if key in self.state["tabs"]:
-            await self.wake(key)
-        elif key in self.live:
+        if key in self.live:  # an agent is running there, even if the tab still has a hibernated record
             await self.hibernate(key)
+        elif key in self.state["tabs"]:
+            await self.wake(key)
         else:
             raise ActionError("no agent in that tab")
+
+    def bar(self, key, default):
+        """The status bar text for a tab: a fresh click notice if there is one, else `default`."""
+        text, until = self.notice.get(key, (None, 0))
+        if text and time.time() < until:
+            return text
+        self.notice.pop(key, None)
+        return default
+
+    async def click(self, key):
+        """The status bar button. Hibernating takes several seconds (the agent quits, the shell comes back),
+        so the tab says so at once; and when it can't be done, the reason shows in the bar, not just the log."""
+        going = "… Waking" if key in self.state["tabs"] and key not in self.live else "… Hibernating"
+        self.notice[key] = (going, time.time() + 90)
+        self.nudge()
+        try:
+            await self.toggle(key)
+            self.notice.pop(key, None)
+        except Exception as e:  # pylint: disable=broad-except
+            self.notice[key] = (f"⚠ {e}" if isinstance(e, ActionError) else "⚠ failed, see tabnap log",
+                                time.time() + NOTICE_SECONDS)
+            log(f"status bar click: {e}")
+        self.nudge()
 
     def set_pin(self, key, on):
         sid = self.live[key][1].session_id if key in self.live else self.state["tabs"].get(key, {}).get("session_id")

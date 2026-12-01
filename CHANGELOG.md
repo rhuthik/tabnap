@@ -2,8 +2,32 @@
 
 ## Unreleased
 
+- iTerm2: working tabs get a static ● instead of an animated spinner. Each spinner frame was a
+  tab rename, and iTerm2 reloads the profile and redraws the whole tab bar on every rename, so with
+  many tabs open the spinner alone kept iTerm2 and WindowServer busy.
 - Snapshots: the last one written before a crash or reboot is always kept, and
   `tabnap snapshot --before-boot` prints it. Before, three new snapshots after the reboot pushed it out.
+- Sessions that were running when the machine rebooted come back as hibernated tabs with their
+  resume command pre-typed. Before, only hibernated tabs kept a resume command, so a running
+  session's tab came back as a bare shell and Wake said "no agent in that tab".
+- A conversation open in two tabs no longer pulls the second tab into the first one's group (the
+  group restore treated it as the conversation moving to a new tab).
+- Claude sessions started through a wrapper that launches from another folder with `--add-dir` now
+  record the folder the conversation belongs to, so resuming finds it.
+- `tabnap ungroup <tab>...` takes tabs out of their group for good.
+- A new conversation in a tab no longer takes the name of the one before it. Until it had a title of
+  its own, its title was read back from the tab name, which was still the earlier conversation's
+  (or its "zz" mark).
+- Hibernated tabs pick up their conversation's title once it has one, instead of keeping a
+  placeholder such as "Claude" saved before the title existed.
+- Waking resumes from the folder the conversation is filed under, which also fixes tabs hibernated
+  before the `--add-dir` fix above.
+- Starting a different conversation in a hibernated tab no longer counts as waking it: the
+  hibernated one keeps its resume command in the closed list (the log says so) instead of vanishing.
+- The status bar button answers at once. Hibernating takes several seconds and iTerm2 gave up on the
+  button after about 5, so a click looked like it did nothing. The tab now says "… Hibernating" or
+  "… Waking" straight away. When a click can't be done (busy, draft in the input box, background
+  job), the bar shows why for a few seconds instead of only the log.
 - Tab groups. `[groups]` rules (`name = regex` matched against the tab title or folder) file
   sessions into iTerm2 tab groups. A group collapses once all its tabs are hibernated and expands
   when one wakes (`features.collapse_groups`). The panel and `tabnap top` show group headings, and

@@ -91,6 +91,9 @@ class Terminal:
     async def set_group(self, panes, name):
         """Put the tabs of `panes` into the tab group `name` (created if needed). No-op without groups."""
 
+    async def ungroup(self, panes):
+        """Take the tabs of `panes` out of whatever group they're in."""
+
     async def set_collapsed(self, group_id, collapsed):
         """Collapse or expand a tab group."""
 

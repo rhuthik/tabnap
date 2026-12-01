@@ -52,7 +52,7 @@ SETTINGS = [
     Setting("auto.skip_dirs", "skip_dirs", "list", "never auto-hibernate sessions in these folders (globs ok; manual still works)"),
     Setting("features.context", "context", "bool", "show your last prompt and the agent's last reply in the session list"),
     Setting("features.needs_pulse", "needs_pulse", "bool", "blink a tab when its agent finishes or waits for you"),
-    Setting("features.title_spinner", "title_spinner", "bool", "iTerm2: animate the titles of working tabs"),
+    Setting("features.title_spinner", "title_spinner", "bool", "iTerm2: mark the titles of working tabs with ●"),
     Setting("features.tab_icon", "tab_icon", "bool", "iTerm2: a sleeping icon on hibernated tabs"),
     Setting("features.collapse_groups", "collapse_groups", "bool",
             "iTerm2: collapse a tab group while every tab in it is hibernated, expand it when one wakes"),

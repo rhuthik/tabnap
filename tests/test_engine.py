@@ -132,7 +132,6 @@ class AdoptAndSnapshot(unittest.TestCase):
         self.assertEqual(len(left), 3)      # 2 newest + the pre-boot one
 
 
-
 class AwakeCap(unittest.TestCase):
     def test_longest_idle_go_first_and_blocked_ones_stay(self):
         e, _ = engine_with(FakeAgent())
@@ -229,6 +228,9 @@ class GroupTerm(FakeTerm):
     async def close(self, pane):
         self.closed = getattr(self, "closed", []) + [pane.key]
 
+    async def ungroup(self, panes):
+        self.filed.append(("", sorted(p.key for p in panes)))
+
 
 class TabGroups(unittest.TestCase):
     def setUp(self):
@@ -322,6 +324,16 @@ class TabGroups(unittest.TestCase):
         self.assertEqual(self.term.filed, [("firequest", ["fake:1"])])
         self.assertEqual(self.e.state["groups"]["s1"]["group"], "firequest")
 
+    def test_same_conversation_in_two_open_tabs_is_not_a_move(self):
+        # Resuming one conversation in a second tab must not pull that tab into the first tab's group.
+        panes = {"fake:1": self.pane("fake:1", "personal", "g1"), "fake:2": self.pane("fake:2")}
+        rows = [{"id": k, "state": "idle", "title": "OneApp", "session_id": "s1"} for k in panes]
+        for _ in range(2):
+            asyncio.run(self.e.sync_groups(panes, rows))
+        self.assertEqual(self.term.filed, [])
+        self.assertEqual(self.e.state["groups"]["s1"], {"group": "personal", "pane": "fake:1",
+                                                         "at": self.e.state["groups"]["s1"]["at"]})
+
     def test_assign_groups_one_call_per_group_and_validates(self):
         self.e.panes = {k: self.pane(k, group="old" if k == "fake:2" else "") for k in ("fake:1", "fake:2")}
         asyncio.run(self.e.assign_groups({"firequest": ["fake:1", "fake:2"]}))
@@ -332,10 +344,161 @@ class TabGroups(unittest.TestCase):
         with self.assertRaises(ActionError):
             asyncio.run(self.e.assign_groups(["fake:1"]))
 
+    def test_ungroup_by_hand_is_remembered(self):
+        self.e.panes = {"fake:1": self.pane("fake:1", "personal", "g1")}
+        self.e.rows = [{"id": "fake:1", "session_id": "s1"}]
+        asyncio.run(self.e.assign_groups({"": ["fake:1"]}))
+        self.assertEqual(self.term.filed, [("", ["fake:1"])])
+        self.assertEqual(self.e.state["groups"]["s1"]["group"], "")
+        self.assertEqual(self.e.group_for(self.pane("fake:1"), "CSTFP-1", "/", "s1"), "")  # the rule doesn't win
+
     def test_tab_without_agent_keeps_group_open(self):
         panes = {"fake:1": self.pane("fake:1", "oncall", "g1"), "fake:9": self.pane("fake:9", "oncall", "g1")}
         asyncio.run(self.e.sync_groups(panes, [{"id": "fake:1", "state": "hibernated", "group": "oncall"}]))
         self.assertEqual(self.term.collapsed, [])
 
+class SurviveReboot(unittest.TestCase):
+    def setUp(self):
+        self.e = Engine(Config(), [GroupTerm()])
+        self.term = self.e.terminals[0]
+        self.e.state.update(groups={}, suggested={}, keep={}, closed=[], tabs={}, awake={})
+        self.pane = Pane(key="fake:1", tty=None, name="", focused=False, shell=True, order=(), term=self.term)
+        self.rec = {"agent": "claude", "session_id": "s1", "cwd": "/w", "command": "claude --resume s1",
+                    "title": "trial speed", "config_dir": None, "transcript": None}
+
+    def test_remembers_awake_sessions_but_writes_rarely(self):
+        self.e.remember_awake(self.pane, dict(self.rec), now=1000)
+        self.assertEqual(self.e.state["awake"]["fake:1"]["seen_at"], 1000)
+        self.e.remember_awake(self.pane, dict(self.rec), now=1030)  # same session, under a minute later
+        self.assertEqual(self.e.state["awake"]["fake:1"]["seen_at"], 1000)
+        self.e.remember_awake(self.pane, dict(self.rec, title="renamed"), now=1031)  # something changed: write
+        self.assertEqual(self.e.state["awake"]["fake:1"]["title"], "renamed")
+
+    def test_agent_killed_by_a_reboot_comes_back_hibernated(self):
+        self.e.state["awake"]["fake:1"] = dict(self.rec, seen_at=1000)
+        with mock.patch("tabnap.engine.procs.boot_time", return_value=2000):
+            asyncio.run(self.e.agent_gone(self.pane))
+        hib = self.e.state["tabs"]["fake:1"]
+        self.assertEqual((hib["session_id"], hib["command"], hib["reason"]), ("s1", "claude --resume s1", "reboot"))
+        self.assertNotIn("fake:1", self.e.state["awake"])
+
+    def test_agent_quit_while_machine_stayed_up_is_forgotten(self):
+        self.e.state["awake"]["fake:1"] = dict(self.rec, seen_at=3000)
+        with mock.patch("tabnap.engine.procs.boot_time", return_value=2000):
+            asyncio.run(self.e.agent_gone(self.pane))
+        self.assertNotIn("fake:1", self.e.state["tabs"])
+        self.assertNotIn("fake:1", self.e.state["awake"])
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReadyTerm(FakeTerm):
+    async def shell_ready(self, pane):
+        return True
+
+
+class SessionIdentity(unittest.TestCase):
+    """A tab outlives the conversations run in it: nothing of an earlier one may stick to a later one."""
+
+    def setUp(self):
+        self.e = Engine(Config(), [ReadyTerm()])
+        self.term = self.e.terminals[0]
+        self.e.state.update(groups={}, suggested={}, keep={}, closed=[], tabs={}, awake={})
+
+    def pane(self, name=""):
+        p = Pane(key="fake:1", tty=None, name=name, focused=False, shell=False, order=(), term=self.term)
+        self.e.panes[p.key] = p
+        return p
+
+    def live(self, sid, cwd="/w/proj"):
+        return Live(FakeAgent(), os.getpid(), session_id=sid, transcript=None, cwd=cwd, status="idle")
+
+    def test_new_session_does_not_take_the_previous_sessions_tab_name(self):
+        pane = self.pane("✳ Old conversation")
+        self.e.titled[pane.key] = ("s0", "Old conversation")  # we named this tab for s0
+        self.assertEqual(self.e.title_for(pane, self.live("s1")), "proj")
+
+    def test_hibernate_and_wake_decorations_are_never_a_title(self):
+        for name in ("zz Old conversation", "… Old conversation"):
+            self.assertEqual(self.e.title_for(self.pane(name), self.live("s1")), "proj", name)
+
+    def test_same_sessions_own_tab_name_still_counts(self):
+        pane = self.pane("✳ Renamed by hand")
+        self.e.titled[pane.key] = ("s1", "Something older")
+        self.assertEqual(self.e.title_for(pane, self.live("s1")), "Renamed by hand")
+
+    def test_hibernated_title_follows_the_transcript(self):
+        d = tempfile.mkdtemp()
+        t = os.path.join(d, "s1.jsonl")
+        with open(t, "w") as fh:
+            fh.write('{"type":"ai-title","aiTitle":"Storage capacity expansion","sessionId":"s1"}\n')
+        hib = {"agent": "claude", "session_id": "s1", "cwd": "/w", "command": "claude --resume s1",
+               "transcript": t, "title": "Claude", "hibernated_at": 0, "freed_mb": 0, "reason": "reboot"}
+        self.e.state["tabs"]["fake:1"] = hib
+        with mock.patch("tabnap.engine.save_state"):
+            row = asyncio.run(self.e.hibernated_row(self.pane("zz Claude"), hib, 100))
+        self.assertEqual((row["title"], hib["title"]), ("Storage capacity expansion",) * 2)
+
+    def test_wake_cds_into_the_folder_the_conversation_is_filed_under(self):
+        self.pane()
+        self.e.state["tabs"]["fake:1"] = {
+            "agent": "claude", "session_id": "s1", "cwd": "/Users/x",
+            "command": "claude --resume s1 --add-dir /Users/x/personal",
+            "transcript": "/cfg/projects/-Users-x-personal/s1.jsonl",
+            "title": "Cat litter box", "hibernated_at": 0, "freed_mb": 0, "reason": "auto"}
+        with mock.patch("tabnap.engine.save_state"):
+            asyncio.run(self.e.wake("fake:1"))
+        self.assertIn("cd /Users/x/personal && claude --resume s1", self.term.sent[-1])
+
+    def hib(self, sid="s1"):
+        return {"agent": "claude", "session_id": sid, "cwd": "/w", "command": f"claude --resume {sid}",
+                "title": "Data fetches", "hibernated_at": 0, "freed_mb": 0, "reason": "auto"}
+
+    def test_its_own_session_starting_is_a_wake(self):
+        pane = self.pane()
+        self.e.state["tabs"]["fake:1"] = self.hib()
+        with mock.patch("tabnap.engine.save_state"):
+            asyncio.run(self.e.agent_started(pane, self.live("s1")))
+        self.assertNotIn("fake:1", self.e.state["tabs"])
+        self.assertEqual(self.e.state["closed"], [])
+
+    def test_a_different_session_starting_keeps_the_hibernated_one_resumable(self):
+        pane = self.pane()
+        self.e.state["tabs"]["fake:1"] = self.hib()
+        with mock.patch("tabnap.engine.save_state"):
+            asyncio.run(self.e.agent_started(pane, self.live("s2")))
+        self.assertNotIn("fake:1", self.e.state["tabs"])
+        self.assertEqual([(c["session_id"], c["command"], c["reason"]) for c in self.e.state["closed"]],
+                         [("s1", "claude --resume s1", "replaced")])
+
+    def test_unknown_session_yet_leaves_the_record_alone(self):
+        pane = self.pane()
+        self.e.state["tabs"]["fake:1"] = self.hib()
+        with mock.patch("tabnap.engine.save_state"):
+            asyncio.run(self.e.agent_started(pane, self.live(None)))
+        self.assertIn("fake:1", self.e.state["tabs"])
+
+
+class ClickFeedback(unittest.TestCase):
+    def test_refusal_shows_in_the_bar_instead_of_only_the_log(self):
+        e, _ = engine_with(FakeAgent(status_now="working"))
+        e.live["fake:1"][2]["status"] = "working"
+        asyncio.run(e.click("fake:1"))
+        self.assertIn("wait until it's idle", e.bar("fake:1", "✳ Idle"))
+
+    def test_click_marks_the_tab_before_the_slow_part(self):
+        e, _ = engine_with(FakeAgent())
+        seen = []
+
+        async def slow_hibernate(key, **kw):
+            seen.append(e.bar(key, "✳ Idle"))
+        e.hibernate = slow_hibernate
+        asyncio.run(e.click("fake:1"))
+        self.assertEqual(seen, ["… Hibernating"])
+
+    def test_bar_falls_back_once_the_notice_expires(self):
+        e, _ = engine_with(FakeAgent())
+        e.notice["fake:1"] = ("⚠ old", 0)
+        self.assertEqual(e.bar("fake:1", "✳ Idle"), "✳ Idle")

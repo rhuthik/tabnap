@@ -202,5 +202,19 @@ class CodexScreen(unittest.TestCase):
         self.assertFalse(self.c.matches(["node", "/u/bin/codex-mcp-server"]))
 
 
+
+class ProjectDir(unittest.TestCase):
+    def test_conversation_folder_wins_over_where_a_wrapper_started_claude(self):
+        from tabnap.agents.claude import project_dir
+        t = "/h/.claude/projects/-Users-me-Documents-personal/77dc.jsonl"
+        argv = ["claude", "--add-dir", "/Users/me/Documents/personal", "--resume", "77dc"]
+        self.assertEqual(project_dir(t, "/Users/me", argv), "/Users/me/Documents/personal")
+        self.assertEqual(project_dir(t, "/Users/me/Documents/personal", ["claude"]), "/Users/me/Documents/personal")
+        cdk = "/h/.claude/projects/-Users-me-Moneyone-CDK-cdk-infra/x.jsonl"
+        self.assertEqual(project_dir(cdk, "/Users/me/Moneyone CDK/cdk.infra", ["claude"]), "/Users/me/Moneyone CDK/cdk.infra")
+        self.assertEqual(project_dir(t, "/Users/me", ["claude"]), "/Users/me")  # no match: keep what we have
+        self.assertEqual(project_dir(None, "/x", []), "/x")
+
+
 if __name__ == "__main__":
     unittest.main()

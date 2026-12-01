@@ -21,7 +21,7 @@ On the author's machine, 17 hibernated Claude Code tabs freed **6.2 GB**.
 - **Optional context**: your last prompt and the agent's last reply under each session, read from local transcripts.
 - **Tab decorations**:
   - tmux: state labels (`●` working, `!` waiting, `zz` asleep) in the status line.
-  - iTerm2: a spinner, a sleeping icon and a purple status line.
+  - iTerm2: a ● on working tabs, a sleeping icon and a purple status line.
 
 <img src="docs/panel.png" width="420" alt="The tabnap panel: three sessions awake with their last prompt and reply, one hibernated">
 
@@ -62,6 +62,7 @@ Drop `[iterm]` on Linux or if you only use tmux.
 | `tabnap groups` | your tab groups, plus suggested rules from the folders your tabs are in (`--apply` saves them) |
 | `tabnap hibernate --group <name>` | put a group's idle sessions to sleep |
 | `tabnap group <name> <tab>...` | put tabs in a group by hand (moves them out of any other group) |
+| `tabnap ungroup <tab>...` | take tabs out of their group; they stay out |
 | `tabnap auto on\|off` | auto-hibernate switch |
 | `tabnap panel` | the session panel in your browser |
 | `tabnap start` / `stop` / `restart` | run the daemon now and at login / stop it / restart after a config edit |
@@ -111,7 +112,7 @@ tabnap auto on                                       # the auto-hibernate switch
 
 **Tab groups** (iTerm2 3.7+, which has named, collapsible tab groups): a `[groups]` rule files a matching session into that group the first time tabnap sees it. A tab you've already put in a group by hand stays in that group. The panel and `tabnap top` list sessions group by group, and on tmux this is the only grouping.
 
-tabnap remembers each conversation's group, so after a reboot or a restore its tab goes back into that group. If you take a tab out of its group, it stays out. When a tab inside a collapsed group needs you, the group itself blinks.
+tabnap remembers each conversation's group, so after a reboot or a restore its tab goes back into that group. A session that was still running when the machine went down comes back hibernated, with its resume command pre-typed. If you take a tab out of its group, it stays out. When a tab inside a collapsed group needs you, the group itself blinks.
 
 ```toml
 [groups]
