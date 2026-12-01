@@ -7,11 +7,12 @@ import os
 import re
 import shlex
 import signal
+import subprocess
 import threading
 import time
 import traceback
 
-from tabnap import groups, procs
+from tabnap import __version__, groups, procs
 from tabnap.agents import BY_NAME, top_level
 from tabnap.agents.base import Live
 from tabnap.agents.claude import project_dir as claude_project_dir
@@ -101,6 +102,9 @@ def load_state(path=None):
     st.setdefault("keep", {})      # agent session id -> don't ask "still need this tab?" before this time
     st.setdefault("closed", [])    # hibernated tabs closed from the panel, with their resume commands
     st.setdefault("awake", {})     # pane key -> running session + resume command, so a reboot can't lose it
+    st.setdefault("update", {})    # {checked, latest}: the newest release on GitHub, checked once a day
+    st.setdefault("onboarded", "") # tabnap version whose onboarding (window or `tabnap install`) you finished
+    st.setdefault("seen_version", "")  # tabnap version that last ran, to say what's new after an update
     return st
 
 
@@ -990,6 +994,86 @@ class Engine:
             log(f"config reloaded: {', '.join(st.key for st in changed)}")
         return [st.key for st in changed if st.restart]
 
+    # --- updates and onboarding ---
+
+    def note_version(self):
+        """At startup: remember which version runs, and whether it was just updated (for "what's new")."""
+        from tabnap import updates
+        seen = self.state.get("seen_version")
+        if seen and updates.newer(__version__, seen):
+            self.state["just_updated"] = {"from": seen, "to": __version__}
+            log(f"updated from {seen} to {__version__}")
+        self.state["seen_version"] = __version__
+        save_state(self.state)
+
+    async def check_update(self):
+        """Ask GitHub for the newest release now. Returns update_info()."""
+        from tabnap import updates
+        try:
+            latest = await asyncio.get_running_loop().run_in_executor(None, updates.fetch_latest)
+        except Exception as e:  # pylint: disable=broad-except
+            log(f"update check failed: {type(e).__name__}: {e}")
+            return self.update_info(error=f"couldn't reach GitHub ({type(e).__name__})")
+        had = (self.state["update"].get("latest") or {}).get("version")
+        self.state["update"] = {"checked": time.time(), "latest": latest}
+        save_state(self.state)
+        if latest and updates.newer(latest["version"]) and latest["version"] != had:
+            log(f"tabnap {latest['version']} is available (running {__version__}): tabnap update")
+        return self.update_info()
+
+    def newer_release(self):
+        """The newest release's version when it's newer than this one, else ""."""
+        from tabnap import updates
+        latest = (self.state["update"].get("latest") or {}).get("version", "")
+        return latest if self.cfg.update_check and updates.newer(latest) else ""
+
+    def update_info(self, error=""):
+        from tabnap import updates
+        latest = self.state["update"].get("latest") or {}
+        return {"current": __version__, "latest": latest.get("version", ""), "tag": latest.get("tag", ""),
+                "available": updates.newer(latest.get("version")), "notes": latest.get("notes", ""),
+                "url": latest.get("url", ""), "checked": self.state["update"].get("checked", 0),
+                "method": updates.how_installed(), "just_updated": self.state.get("just_updated"), "error": error}
+
+    async def install_update(self):
+        """Install the newest release, then exit so the service manager starts it. Returns update_info()."""
+        from tabnap import updates
+        info = self.update_info()
+        if not info["available"]:
+            raise ActionError(f"already on the newest release ({__version__})")
+        log(f"installing tabnap {info['latest']}")
+        try:
+            await asyncio.get_running_loop().run_in_executor(None, updates.install, info["tag"])
+        except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as e:
+            raise ActionError(f"update failed: {e}") from None
+        log(f"installed tabnap {info['latest']}; restarting")
+        info["restarting"] = self.restart_soon()
+        return info
+
+    def restart_soon(self, delay=1.5):
+        """Exit shortly so launchd / systemd start the daemon again (with new code or settings). Only when
+        a service manager runs us; returns whether it will happen."""
+        from tabnap import service
+        if not service.managed():
+            return False
+        self.loop.call_later(delay, os._exit, 0)
+        return True
+
+    async def add_status_bar_button(self):
+        from tabnap.terminals.iterm import install_status_bar_button
+        term = next((t for t in self.terminals if t.kind == "iterm" and t.up), None)
+        if not term:
+            raise ActionError("tabnap isn't connected to iTerm2 yet")
+        return await install_status_bar_button(term.conn)
+
+    async def run_updates(self):
+        from tabnap import updates
+        await asyncio.sleep(30)
+        while True:
+            if self.cfg.update_check and time.time() - self.state["update"].get("checked", 0) > updates.CHECK_SECONDS:
+                await self.check_update()
+            await asyncio.sleep(3600)
+
     async def revert_all(self):
         for pane in self.panes.values():
             await self.undecorate(pane)
@@ -1086,6 +1170,8 @@ class Engine:
             "freed_mb": sum(r.get("freed_mb") or 0 for r in rows if r["state"] == "hibernated"),
             "terminals": [t.kind for t in self.terminals if t.up], "title": self.cfg.panel_title,
             "groups": [n for n in names if any(r.get("group") == n for r in rows)], "asks": self.asks,
+            "version": __version__, "update": self.newer_release(),
+            "just_updated": self.state.get("just_updated"),
         }
 
 

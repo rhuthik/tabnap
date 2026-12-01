@@ -128,6 +128,8 @@ def run(assume_yes=False):
     from tabnap.engine import load_state, save_state
     st = load_state()
     st["auto"] = auto  # the daemon reads the switch from its state file (the panel toggles it there too)
+    from tabnap import __version__
+    st["onboarded"] = __version__
     save_state(st)
 
     if wants_tmux:

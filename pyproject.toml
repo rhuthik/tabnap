@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tabnap"
-version = "0.1.0"
+version = "0.2.0"
 description = "Hibernate idle Claude Code and Codex sessions in your terminal tabs to free memory, and wake them in place."
 readme = "README.md"
 license = "MIT"

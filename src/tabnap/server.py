@@ -12,11 +12,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
 from tabnap.config import DAEMON_FILE, LOG_FILE, STATE_DIR, TOKEN_FILE
-from tabnap.engine import ActionError, log
+from tabnap.engine import ActionError, log, save_state
 
 
 def panel_html(token, title):
     page = resources.files("tabnap").joinpath("panel.html").read_text("utf-8")
+    return page.replace("__TOKEN__", token).replace("__TITLE__", html.escape(title))
+
+
+def app_html(token, title):
+    page = resources.files("tabnap").joinpath("app.html").read_text("utf-8")
     return page.replace("__TOKEN__", token).replace("__TITLE__", html.escape(title))
 
 
@@ -61,8 +66,17 @@ def make_handler(engine, loop, token):
             try:
                 if url.path == "/panel":
                     return self.reply(200, panel_html(token, engine.cfg.panel_title).encode(), "text/html; charset=utf-8")
+                if url.path == "/app":
+                    return self.reply(200, app_html(token, engine.cfg.panel_title).encode(), "text/html; charset=utf-8")
                 if url.path == "/api/state":
                     return self.reply(200, engine.snapshot())
+                if url.path == "/api/setup" and self.command == "GET":
+                    from tabnap import onboard
+                    return self.reply(200, {**onboard.checks([t.kind for t in engine.terminals if t.up]),
+                                            "onboarded": engine.state.get("onboarded", ""),
+                                            "terminals": engine.cfg.terminals, "panel_title": engine.cfg.panel_title})
+                if url.path == "/api/update" and self.command == "GET":
+                    return self.reply(200, engine.update_info())
                 if url.path == "/api/config" and self.command == "GET":
                     from tabnap import config
                     return self.reply(200, {"settings": [
@@ -114,6 +128,22 @@ def make_handler(engine, loop, token):
                     return self.reply(200, {"ok": True, "restart": self.run(engine.reload())})
                 elif url.path == "/api/revert":
                     self.run(engine.revert_all())
+                elif url.path == "/api/update/check":
+                    return self.reply(200, self.run(engine.check_update(), timeout=30))
+                elif url.path == "/api/update/install":
+                    return self.reply(200, self.run(engine.install_update(), timeout=700))
+                elif url.path == "/api/update/seen":
+                    engine.state.pop("just_updated", None)
+                    save_state(engine.state)
+                elif url.path == "/api/onboarded":
+                    from tabnap import __version__
+                    engine.state["onboarded"] = __version__
+                    save_state(engine.state)
+                elif url.path == "/api/setup":
+                    return self.reply(200, self.setup_step(q.get("do", "")))
+                elif url.path == "/api/open":
+                    from tabnap import macapp
+                    return self.reply(200, {"ok": True, "opened": macapp.open_page(q.get("page", ""), engine.port, token)})
                 else:
                     return self.reply(404, {"error": "unknown endpoint"})
                 return self.reply(200, {"ok": True})
@@ -122,6 +152,24 @@ def make_handler(engine, loop, token):
             except Exception as e:  # pylint: disable=broad-except
                 log(f"api {url.path} failed: {type(e).__name__}: {e}")
                 return self.reply(500, {"error": f"{type(e).__name__}: {e}"})
+
+        def setup_step(self, step):
+            from tabnap import onboard
+            if step == "iterm_install":
+                onboard.install_iterm()
+            elif step == "iterm_api":
+                onboard.enable_api()
+            elif step == "iterm_open":
+                onboard.open_iterm()
+            elif step == "statusbar":
+                return {"ok": True, **self.run(engine.add_status_bar_button())}
+            elif step == "tmux":
+                return {"ok": True, "conf": onboard.setup_tmux()}
+            elif step == "restart":
+                return {"ok": True, "restarting": engine.restart_soon()}
+            else:
+                raise ActionError(f"unknown setup step {step!r}")
+            return {"ok": True}
 
         do_GET = handle_any
         do_POST = handle_any

@@ -1,6 +1,9 @@
 """tabnap: hibernate idle Claude Code / Codex sessions in your terminal tabs, and wake them in place.
 
-  tabnap install            pick features, set up iTerm2 / tmux, run the daemon at login (--yes: defaults)
+  tabnap onboard            macOS: start tabnap and open the setup window (what the installer runs)
+  tabnap install            the same setup as questions in the terminal (--yes: defaults)
+  tabnap app [page]         open the Tabnap window (pages: tour, update, setup, sessions)
+  tabnap update             install the newest release (--check: only say whether there is one)
   tabnap status             agent sessions and their state
   tabnap top                interactive list (works in any terminal; bind it to a tmux popup)
   tabnap hibernate <tab>    <tab>: part of the title, an agent name, or the start of the tab id
@@ -65,10 +68,15 @@ async def daemon_main():
     token = server.load_token()
     engine.port = server.serve(engine, asyncio.get_running_loop(), cfg.port, token)
     engine.token = token
+    engine.note_version()
+    if sys.platform == "darwin":
+        from tabnap import macapp
+        if macapp.ensure_current():
+            log(f"rebuilt {macapp.APP} for {__version__}")
     log(f"tabnap {__version__} up on 127.0.0.1:{engine.port}; {len(engine.state['tabs'])} hibernated tab(s) on "
         f"record; auto={'on' if engine.state['auto'] else 'off'}; terminals: {', '.join(t.kind for t in engine.terminals)}")
     await asyncio.gather(engine.run_mem(), engine.run_ticks(), engine.run_pulse(), engine.run_snapshots(),
-                         engine.run_suggestions())
+                         engine.run_suggestions(), engine.run_updates())
 
 
 def single_instance():
@@ -127,6 +135,8 @@ def cmd_status():
     print(f"{st['awake']} awake ({st['in_use_mb'] / 1024:.1f} GB), {st['asleep']} hibernated "
           f"({st['freed_mb'] / 1024:.1f} GB freed); auto-hibernate {'on' if st['auto'] else 'off'} "
           f"after {st['idle_minutes']:g} min; terminals: {', '.join(st.get('terminals') or []) or 'none'}")
+    if st.get("update"):
+        print(f"tabnap {st['update']} is out: tabnap update (or tabnap app update to see what's new)")
 
 
 def cmd_panel():
@@ -138,6 +148,76 @@ def cmd_panel():
     url = f"http://127.0.0.1:{info['port']}/panel?t={info['token']}"
     webbrowser.open(url)
     print("Opened the panel in your browser.")
+
+
+def daemon_info():
+    try:
+        with open(DAEMON_FILE) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def cmd_app(page=""):
+    from tabnap import macapp
+    page = {"setup": "setup", "onboard": "onboard", "": ""}.get(page, page)
+    if sys.platform == "darwin" and not os.path.isdir(macapp.APP) and macapp.available():
+        macapp.install()
+    info = daemon_info() or {}
+    if not info:
+        service.install()
+        info = wait_for_daemon() or {}
+    how = macapp.open_page(page, info.get("port"), info.get("token"))
+    print({"app": "Opened the Tabnap window.", "browser": "Opened tabnap in your browser."}.get(how, "tabnap isn't running; try tabnap start."))
+
+
+def wait_for_daemon(seconds=15):
+    import time
+    for _ in range(seconds * 4):
+        info = daemon_info()
+        if info:
+            try:
+                api("/api/state", method="GET")
+                return info
+            except SystemExit:
+                pass
+        time.sleep(0.25)
+    return None
+
+
+def cmd_onboard():
+    """Start the daemon (now and at login) and open the setup window. Falls back to the terminal wizard."""
+    from tabnap import macapp
+    if not macapp.available():
+        from tabnap import wizard
+        return wizard.run()
+    path = service.install()
+    print(f"tabnap is running and starts at login ({path}).")
+    app = macapp.install()
+    print(f"Installed {app}.")
+    if not wait_for_daemon():
+        raise SystemExit(f"tabnap didn't start; see {LOG_FILE}")
+    macapp.open_page("onboard")
+    print("Opened the setup window. You can reopen it any time with: tabnap app")
+
+
+def cmd_update(check_only=False):
+    info = api("/api/update/check")
+    if info.get("error"):
+        raise SystemExit(info["error"])
+    if not info["available"]:
+        return print(f"tabnap {info['current']} is the newest release.")
+    print(f"tabnap {info['latest']} is out (you have {info['current']}).\n")
+    if info["notes"]:
+        print(info["notes"].strip() + "\n")
+    if check_only:
+        return print("Update with: tabnap update")
+    if info["method"] not in ("uv", "pipx"):
+        raise SystemExit("This copy wasn't installed with uv or pipx"
+                         + (" (it runs from a checkout: git pull instead)." if info["method"] == "local" else "."))
+    print("Installing…")
+    r = api("/api/update/install")
+    print(f"Installed {r['latest']}." + (" tabnap is restarting." if r.get("restarting") else " Run tabnap restart."))
 
 
 def cmd_setup(what):
@@ -357,6 +437,12 @@ def main(argv=None):
         return cmd_doctor()
     if cmd == "snapshot":
         return cmd_snapshot(before_boot="--before-boot" in args)
+    if cmd == "app":
+        return cmd_app(args[0] if args else "")
+    if cmd == "onboard":
+        return cmd_onboard()
+    if cmd == "update":
+        return cmd_update(check_only="--check" in args)
     if cmd == "install":
         from tabnap import wizard
         return wizard.run(assume_yes="--yes" in args or "-y" in args)
@@ -385,6 +471,10 @@ def main(argv=None):
         wizard.remove_tmux()
         path = service.uninstall()
         print(f"Daemon stopped ({path} removed). Hibernated tabs keep their pre-typed resume command.")
+        from tabnap import macapp
+        if os.path.isdir(macapp.APP):
+            shutil.rmtree(macapp.APP)
+            print(f"Removed {macapp.APP}.")
         return
     if cmd in ("-V", "--version", "version"):
         return print(__version__)

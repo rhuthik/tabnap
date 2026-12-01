@@ -1,8 +1,8 @@
 #!/bin/sh
 # tabnap installer:  curl -fsSL https://raw.githubusercontent.com/rhuthik/tabnap/main/install.sh | sh
 #
-# Installs the `tabnap` command with uv (or pipx), then runs `tabnap install`, which asks which
-# features you want and sets up iTerm2 / tmux. Nothing is installed system-wide.
+# Installs the `tabnap` command with uv (or pipx), then opens the Tabnap setup window on macOS (`tabnap onboard`)
+# or asks in the terminal (`tabnap install`): which features you want, iTerm2 / tmux. Nothing is installed system-wide.
 set -eu
 
 SOURCE="${TABNAP_SOURCE:-git+https://github.com/rhuthik/tabnap}"
@@ -45,4 +45,9 @@ if [ ! -x "$TABNAP" ]; then
   exit 0
 fi
 say ""
-"$TABNAP" install </dev/tty
+# On a Mac at the screen, setup happens in the Tabnap window; elsewhere (Linux, SSH, TABNAP_CLI=1) in the terminal.
+if [ "$(uname)" = "Darwin" ] && [ -z "${SSH_CONNECTION:-}" ] && [ -z "${TABNAP_CLI:-}" ]; then
+  "$TABNAP" onboard
+else
+  "$TABNAP" install </dev/tty
+fi

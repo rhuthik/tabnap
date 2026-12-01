@@ -31,7 +31,15 @@ On the author's machine, 17 hibernated Claude Code tabs freed **6.2 GB**.
 curl -fsSL https://raw.githubusercontent.com/rhuthik/tabnap/main/install.sh | sh
 ```
 
-This installs the `tabnap` command with [uv](https://docs.astral.sh/uv) (or pipx) and runs `tabnap install`. That asks which features you want (each one can be turned off), sets up iTerm2 and/or tmux, and starts the daemon at login. Nothing is installed system-wide.
+This installs the `tabnap` command with [uv](https://docs.astral.sh/uv) (or pipx), starts the daemon at login, and on a Mac opens the **Tabnap window** (`~/Applications/Tabnap.app`):
+
+- **Set up**: checks for Claude Code / Codex, installs iTerm2 with Homebrew if you don't have it, turns on its Python API, adds the status bar button, sets up tmux.
+- **Features**: switch each one on or off.
+- **Walkthrough**: what tabnap does and how to use it. Reopen it any time from the window.
+
+Over SSH, on Linux, or with `TABNAP_CLI=1`, the same questions are asked in the terminal (`tabnap install`). Nothing is installed system-wide.
+
+The window is a small native app showing a page from the daemon. Its prebuilt binary ships in the package (source in [`macos/`](macos/)), and tabnap assembles and ad-hoc signs the app on your Mac, so Gatekeeper doesn't block it. Open it from Spotlight, or with `tabnap app`.
 
 <details><summary>Manual install</summary>
 
@@ -144,10 +152,18 @@ Everything stays on your machine. The panel and API listen on `127.0.0.1` only a
 - **Undocumented internals.** tabnap relies on internal files of both agents, tested with Claude Code 2.1.3xx and Codex 0.16x. A format change can break detection; `tabnap doctor` shows what it sees.
 - **Shared tmux windows.** tmux labels are per window, so two agents split in one window share a label.
 
+## Updates
+
+Once a day tabnap asks GitHub for its newest release (one request that carries only tabnap's version; turn it off with `tabnap config set features.update_check off`). When there's a new one, the Tabnap window and the session panel say so and show the release notes. **Update** installs it with uv or pipx, the same way you installed tabnap, and restarts the daemon. After an update, the window shows what changed. From a terminal: `tabnap update` (`--check` only looks).
+
+An install from a git checkout (`uv tool install -e .`) is left alone; update it with `git pull`.
+
+**Releasing** (maintainers): bump the version in `pyproject.toml` and `src/tabnap/__init__.py`, move the changelog's Unreleased notes under the version, then tag and publish a GitHub release named `vX.Y.Z` with those notes as its body. Everyone's tabnap picks it up within a day. If `macos/` changed, run `macos/build.sh` and commit its output first.
+
 ## Uninstall
 
 ```sh
-tabnap uninstall      # stops the daemon, removes tab decorations and the tmux.conf line
+tabnap uninstall      # stops the daemon, removes tab decorations, the tmux.conf line and Tabnap.app
 uv tool uninstall tabnap
 ```
 

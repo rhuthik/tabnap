@@ -446,12 +446,14 @@ class ITerm(Terminal):
 
 async def install_status_bar_button(connection, remove=False):
     """Append (or remove) a Custom Action button (title \\(user.tabnap_bar), click -> tabnap_toggle) on each
-    profile that shows a status bar."""
+    profile that shows a status bar. Returns {"added", "had", "no_bar"}: profile names in each case."""
+    result = {"added": [], "had": [], "no_bar": []}
     for partial in await iterm2.PartialProfile.async_query(connection):
         profile = await partial.async_get_full_profile()
         props = profile.all_properties
         layout = props.get("Status Bar Layout")
         if not layout or not props.get("Show Status Bar"):
+            result["no_bar"].append(profile.name)
             continue
         components = layout.setdefault("components", [])
 
@@ -467,6 +469,7 @@ async def install_status_bar_button(connection, remove=False):
             continue
         if any(ours(c) for c in components):
             print(f"  {profile.name}: already has the button")
+            result["had"].append(profile.name)
             continue
         components.append({
             "class": "iTermStatusBarActionComponent",
@@ -483,6 +486,8 @@ async def install_status_bar_button(connection, remove=False):
         })
         await profile._async_simple_set("Status Bar Layout", layout)  # pylint: disable=protected-access
         print(f"  {profile.name}: added the tabnap button to the status bar")
+        result["added"].append(profile.name)
+    return result
 
 
 SLEEPING_ICON = [  # a crescent moon with z's, for hibernated tabs

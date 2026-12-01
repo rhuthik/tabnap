@@ -59,6 +59,8 @@ SETTINGS = [
     Setting("features.group_suggestions", "group_suggestions", "bool",
             "ask in the panel before filing a new session into the tab group Claude picks for it "
             "(sends its title, folder and last prompt to Claude)"),
+    Setting("features.update_check", "update_check", "bool",
+            "check GitHub once a day for a new tabnap release (sends only tabnap's version) and offer to install it"),
     Setting("group_suggestions.command", "suggest_command", "str",
             "command that picks a group (prompt on stdin, group name on stdout)"),
     Setting("groups", "groups", "dict",
@@ -105,6 +107,7 @@ class Config:
     group_suggestions: bool = False
     suggest_command: str = ('claude -p --model haiku --setting-sources "" --strict-mcp-config --tools "" '
                             '--no-session-persistence')
+    update_check: bool = True
     groups: dict = field(default_factory=dict)
     claude_config_dirs: list = field(default_factory=list)
     claude_resume: str = "claude --resume {id}"

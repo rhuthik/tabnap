@@ -82,6 +82,21 @@ def uninstall():
     return path
 
 
+def managed():
+    """True when launchd / systemd runs this process (so it comes back if it exits)."""
+    if sys.platform == "darwin":
+        return os.environ.get("XPC_SERVICE_NAME") == LABEL
+    return "tabnap.service" in _cgroup()
+
+
+def _cgroup():
+    try:
+        with open("/proc/self/cgroup") as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
 def restart():
     if sys.platform == "darwin":
         r = subprocess.run(["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{LABEL}"], capture_output=True)

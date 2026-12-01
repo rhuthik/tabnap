@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.2.0
+
+- **Tabnap window** (macOS): setup, a walkthrough, updates and the session list in one native window. The
+  installer opens it: it checks for Claude Code / Codex, installs iTerm2 with Homebrew, turns on the Python
+  API, adds the status bar button and sets up tmux, then lets you pick features and walks through what
+  tabnap does. Open it later from Spotlight or with `tabnap app`.
+- **Updates**: tabnap checks GitHub for a new release once a day, shows its notes in the window and the
+  session panel, and installs it with one click (or `tabnap update`). After an update the window shows
+  what's new. `features.update_check` turns the check off.
+- **Tab groups**: file related tabs into iTerm2 tab groups by rule or by hand, fold groups whose tabs
+  are all asleep, restore them after a reboot, and (optionally) ask before filing a new session where
+  Claude suggests.
 - iTerm2: working tabs get a static ● instead of an animated spinner. Each spinner frame was a
   tab rename, and iTerm2 reloads the profile and redraws the whole tab bar on every rename, so with
   many tabs open the spinner alone kept iTerm2 and WindowServer busy.

@@ -502,3 +502,36 @@ class ClickFeedback(unittest.TestCase):
         e, _ = engine_with(FakeAgent())
         e.notice["fake:1"] = ("⚠ old", 0)
         self.assertEqual(e.bar("fake:1", "✳ Idle"), "✳ Idle")
+
+
+class Updates(unittest.TestCase):
+    def setUp(self):
+        self.e = Engine(Config(), [FakeTerm()])
+        self.e.state.update(update={}, seen_version="", just_updated=None)
+        self.e.state.pop("just_updated")
+
+    def test_note_version_says_what_changed_after_an_update(self):
+        self.e.state["seen_version"] = "0.0.1"
+        self.e.note_version()
+        self.assertEqual(self.e.state["just_updated"]["from"], "0.0.1")
+        self.e.state.pop("just_updated")
+        self.e.note_version()  # the next start is not an update
+        self.assertNotIn("just_updated", self.e.state)
+
+    def test_newer_release_respects_the_switch(self):
+        self.e.state["update"] = {"checked": 1, "latest": {"version": "99.0.0", "tag": "v99.0.0"}}
+        self.assertEqual(self.e.newer_release(), "99.0.0")
+        self.e.cfg.update_check = False
+        self.assertEqual(self.e.newer_release(), "")
+
+    def test_install_refuses_without_a_newer_release(self):
+        self.e.state["update"] = {"checked": 1, "latest": {"version": "0.0.1", "tag": "v0.0.1"}}
+        with self.assertRaises(ActionError):
+            asyncio.run(self.e.install_update())
+
+    def test_failed_check_keeps_the_last_answer(self):
+        self.e.state["update"] = {"checked": 5, "latest": {"version": "99.0.0", "tag": "v99.0.0"}}
+        with mock.patch("tabnap.updates.fetch_latest", side_effect=OSError("offline")):
+            info = asyncio.run(self.e.check_update())
+        self.assertTrue(info["error"])
+        self.assertEqual(self.e.state["update"]["checked"], 5)

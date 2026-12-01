@@ -82,11 +82,15 @@
   .ask .ab { display:flex; gap:6px; } .ask .pill { font-size:10.5px; }
   .ask .pill.primary { background:var(--text); color:var(--bg); border-color:var(--text); }
   .more { color:var(--muted); font-size:10px; padding:0 2px 4px; }
+  #upd:empty { display:none; }
+  #upd { margin-top:7px; display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11px;
+         background:rgba(125,111,208,.14); border-radius:6px; padding:5px 8px; }
 </style></head>
 <body>
 <header>
   <div class="title"><b>__TITLE__</b><button class="gear" id="gear" title="Settings"><svg width="14" height="14" viewBox="0 0 16 16"><path fill="currentColor" d="M9.4 1l.3 1.9c.4.2.8.4 1.2.7l1.8-.7 1.4 2.4-1.5 1.2v1.4l1.5 1.2-1.4 2.4-1.8-.7c-.4.3-.8.5-1.2.7L9.4 15H6.6l-.3-1.9c-.4-.2-.8-.4-1.2-.7l-1.8.7-1.4-2.4 1.5-1.2V8.1L1.9 6.9l1.4-2.4 1.8.7c.4-.3.8-.5 1.2-.7L6.6 1h2.8zM8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg></button></div>
   <div class="sum" id="sum">loading…</div>
+  <div id="upd"></div>
   <div class="auto"><span id="autolabel">Auto-hibernate</span><button class="sw" id="auto" title="Auto-hibernate idle sessions"></button></div>
   <div class="auto"><span class="conn" id="conn"></span><button class="pill" id="sleepall" title="Put every idle session to sleep now (pinned, focused and busy ones stay awake)">Sleep all idle</button></div>
 </header>
@@ -125,6 +129,17 @@ function ctxLine(r) {
   return `<div class="say" title="${esc(c.prompt || "")}"><b>You</b> ${esc(c.prompt || "…")}</div>` +
          `<div class="say" title="${esc(c.answer || "")}"><b>${LABEL[r.agent] || "Agent"}</b> ${esc(c.answer || "…")}</div>`;
 }
+function renderUpdate(st) {
+  // Inside the Tabnap window the window's own bar says this; here (iTerm2 sidebar, browser) the panel does.
+  const box = document.getElementById("upd"), inApp = window.top !== window;
+  const text = inApp ? "" : st.update ? `tabnap ${esc(st.update)} is out` : st.just_updated ? `Updated to tabnap ${esc(st.version)}` : "";
+  const html = text ? `<span>${text}</span><button class="pill" data-open="update">${st.update ? "See what's new" : "What's new"}</button>` : "";
+  if (box.innerHTML !== html) box.innerHTML = html;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-open]");
+  if (b) fetch("/api/open?t=" + T + "&page=" + b.dataset.open, {method: "POST"});
+});
 async function post(path, params) {
   const q = new URLSearchParams({t: T, ...params});
   const r = await fetch(path + "?" + q, {method: "POST"});
@@ -224,6 +239,7 @@ function renderAsks(asks) {
 }
 function render(st) {
   renderAsks(st.asks || []);
+  renderUpdate(st);
   document.getElementById("sum").textContent = `${st.awake} awake · ${st.asleep} asleep · ${gb(st.in_use_mb)} in use · ${gb(st.freed_mb)} freed`;
   document.getElementById("auto").classList.toggle("on", st.auto);
   document.getElementById("autolabel").textContent = `Auto-hibernate after ${st.idle_minutes} min idle`;
