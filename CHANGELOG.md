@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.1 (2026-12-10)
+
 - Setup window: **Install iTerm2** downloads it from iterm2.com and shows progress on the button
   (downloading %, unpacking, checking the signature) instead of running Homebrew, which could wait
   forever on a password or an update without saying so. The download must be signed by iTerm2's
