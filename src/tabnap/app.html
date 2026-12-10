@@ -312,7 +312,9 @@ async function renderChecks() {
         const r = itermResult;
         let d = `Gives iTerm2 tabnap's look: dark colours, tabs in a bar on the left, the status bar with a Wake / Hibernate button, and the sidebar with the ${esc(PANEL_TITLE)} list and Notes. <b>Keep my look</b> only adds the button and the sidebar.`;
         if (r) {
-          const bar = r.look ? "Applied tabnap's look." : r.enabled && r.enabled.length ? `Turned on the status bar in ${r.enabled.map(esc).join(", ")}, with the button.`
+          const bar = r.look ? "Applied tabnap's look." + (r.new_window ? " Opened a new iTerm2 window with tabs on the left: windows that were already open switch when iTerm2 restarts." : "")
+            + (r.look_errors && r.look_errors.length ? ` <span class="note">Not everything applied: ${esc(r.look_errors.join("; "))}.</span>` : "")
+            : r.enabled && r.enabled.length ? `Turned on the status bar in ${r.enabled.map(esc).join(", ")}, with the button.`
             : r.added.length ? `Added the button to ${r.added.map(esc).join(", ")}.` : "The button was already there.";
           d = bar + " " + (r.panel_error ? `<span class="note">${esc(r.panel_error)}.</span>` : "The sidebar is open.");
         }

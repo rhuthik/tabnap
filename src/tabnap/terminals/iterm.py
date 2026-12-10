@@ -636,25 +636,58 @@ def load_look():
     return json.loads(resources.files("tabnap").joinpath("look.json").read_text("utf-8"))
 
 
+# Applied on top of the exported look: with tabs in a bar on the left, hiding the bar while a window has one
+# tab (the maintainer's setting, harmless with many tabs) leaves a fresh install with no tab bar at all.
+LOOK_OVERRIDES = {"HideTab": False}
+
+
 async def apply_look(connection, title, look=None):
     """Apply a look (default: the one shipped with tabnap) to iTerm2 and its default profile, and open the
-    Toolbelt on the session list and the look's tools."""
+    Toolbelt on the session list and the look's tools. Each part is tried even if another fails. Returns
+    {"new_window": bool, "errors": [...]}."""
     look = look or load_look()
-    for key, value in look["prefs"].items():
-        await iterm2.async_set_preference(connection, key, value)
-    profile = await iterm2.Profile.async_get_default(connection)
-    await profile.async_set_use_separate_colors_for_light_and_dark_mode(False)
-    for key, value in {**look["colors"], **look["profile"]}.items():
-        await profile._async_simple_set(key, value)  # pylint: disable=protected-access
-    await show_panel(connection, title, extra=look.get("tools", ()))
+    result = {"new_window": False, "errors": []}
+    prefs = {**look["prefs"], **LOOK_OVERRIDES}
+    before = read_prefs()
+    try:
+        for key, value in prefs.items():
+            await iterm2.async_set_preference(connection, key, value)
+    except Exception as e:  # pylint: disable=broad-except
+        result["errors"].append(f"preferences: {e}")
+    try:
+        profile = await iterm2.Profile.async_get_default(connection)
+        await profile.async_set_use_separate_colors_for_light_and_dark_mode(False)
+        for key, value in {**look["colors"], **look["profile"]}.items():
+            await profile._async_simple_set(key, value)  # pylint: disable=protected-access
+    except Exception as e:  # pylint: disable=broad-except
+        result["errors"].append(f"colours and font: {e}")
+    # Open windows keep their tab bar where it was until iTerm2 restarts; a new window has the new one.
+    if any(before.get(k) != prefs[k] for k in ("TabViewType", "TabStyleWithAutomaticOption") if k in prefs):
+        try:
+            await iterm2.Window.async_create(connection)
+            result["new_window"] = True
+        except Exception as e:  # pylint: disable=broad-except
+            result["errors"].append(f"new window: {e}")
+    try:
+        await show_panel(connection, title, extra=look.get("tools", ()))
+    except Exception as e:  # pylint: disable=broad-except
+        result["errors"].append(f"sidebar: {e}")
+    return result
 
 
 async def show_panel(connection, title, extra=()):
-    """Open the Toolbelt (View > Toolbelt > Show Toolbelt) with tabnap's panel ticked, in the front window.
-    Returns whether anything had to change."""
+    """Open the Toolbelt (View > Toolbelt > Show Toolbelt) with tabnap's panel and `extra` tools ticked, in
+    the front window. iTerm2 disables its window menu items while another app is in front (the setup window,
+    say), so it brings iTerm2 forward first. Returns whether anything had to change."""
+    app = await iterm2.async_get_app(connection)
+    await app.async_activate(raise_all_windows=False, ignoring_other_apps=True)
     changed = False
     for ident in ("Show Toolbelt", f"Toolbelt.{title}", *(f"Toolbelt.{t}" for t in extra)):
-        state = await iterm2.MainMenu.async_get_menu_item_state(connection, ident)
+        for _ in range(20):  # activation takes a moment to reach the menu
+            state = await iterm2.MainMenu.async_get_menu_item_state(connection, ident)
+            if state.enabled:
+                break
+            await asyncio.sleep(0.15)
         if not state.checked:
             await iterm2.MainMenu.async_select_menu_item(connection, ident)
             changed = True

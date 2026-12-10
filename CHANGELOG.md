@@ -7,6 +7,11 @@
 - Running the installer again while tabnap is running no longer leaves tabnap stopped. macOS was still
   unloading the old service when the installer started the new one ("Bootstrap failed: 5: Input/output
   error"); it now waits for the old one to go and retries.
+- **Set up iTerm2** finishes the look: it brings iTerm2 to the front before opening the sidebar (iTerm2
+  disables that menu while another app, like the setup window, is in front, and the error stopped the
+  rest of the setup after the colours), opens a new window when the tab bar moved (open windows keep
+  theirs until iTerm2 restarts), and keeps the tab bar visible with a single tab. If a part fails, the
+  others still run and the setup window says which.
 - Group suggestions work from the start and can start new groups. Before, they only ran once you had
   a group, and Claude could only pick an existing one. Now, for a session on a clearly separate topic,
   the session list asks "Start a new group “billing” with this session?"; later sessions on that topic are

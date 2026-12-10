@@ -1075,11 +1075,14 @@ class Engine:
         term = next((t for t in self.terminals if t.kind == "iterm" and t.up), None)
         if not term:
             raise ActionError("tabnap isn't connected to iTerm2 yet")
+        look = {}
         if not keep_look:
-            await apply_look(term.conn, self.cfg.panel_title)
-            log("applied tabnap's iTerm2 look")
+            look = await apply_look(term.conn, self.cfg.panel_title)
+            log(f"applied tabnap's iTerm2 look{'; problems: ' + '; '.join(look['errors']) if look['errors'] else ''}")
         result = await install_status_bar_button(term.conn, enable_default=True)
         result["look"] = not keep_look
+        result["new_window"] = look.get("new_window", False)
+        result["look_errors"] = look.get("errors", [])
         try:
             result["panel"] = await show_panel(term.conn, self.cfg.panel_title)
         except Exception as e:  # pylint: disable=broad-except
