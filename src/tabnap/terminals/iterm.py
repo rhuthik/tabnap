@@ -116,7 +116,7 @@ class ITerm(Terminal):
             raise
         self.app = await iterm2.async_get_app(self.conn)
         self.icon = self.cfg.iterm_icon if self.cfg.iterm_icon and os.path.exists(self.cfg.iterm_icon) else ICON_PATH
-        write_icon(ICON_PATH)
+        install_icon(ICON_PATH)
         await self.adopt_existing_decorations()
 
         # The status bar button is a built-in "Custom Action" component (see `tabnap setup iterm`): iTerm
@@ -679,6 +679,18 @@ SLEEPING_ICON = [  # a crescent moon with z's, for hibernated tabs
     ".....mmmmmm.....",
     "................",
 ]
+
+
+def install_icon(path):
+    """The sleeping-tab icon shipped with tabnap (sleeping.png), or the drawn moon if it's missing."""
+    from importlib import resources
+    src = resources.files("tabnap").joinpath("sleeping.png")
+    if src.is_file():
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as fh:
+            fh.write(src.read_bytes())
+    else:
+        write_icon(path)
 
 
 def write_icon(path, scale=4):

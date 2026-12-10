@@ -76,7 +76,7 @@ SETTINGS = [
     Setting("tmux.sockets", "tmux_sockets", "list", "extra tmux sockets (-L names or -S paths); the default server is always checked",
             restart=True),
     Setting("iterm.window", "iterm_window", "str", "limit tabnap to one iTerm2 window id (for trying it out)", restart=True),
-    Setting("iterm.icon", "iterm_icon", "path", "PNG for hibernated tabs (empty: a sleeping moon)", restart=True),
+    Setting("iterm.icon", "iterm_icon", "path", "PNG for hibernated tabs (empty: tabnap's sleeping icon)", restart=True),
     Setting("iterm.group_colors", "iterm_group_colors", "dict",
             "tab group colors, e.g. oncall = \"#5c3a3a\"; other groups get a muted tint picked from their name"),
     Setting("snapshot.dir", "snapshot_dir", "path", "write every session + its resume command here for crash recovery (empty: off)",

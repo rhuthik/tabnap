@@ -16,6 +16,8 @@
   theme, tabs in a bar on the left, a status bar with CPU, memory, network, git, folder and the
   Wake/Hibernate button, and the sidebar with the session list and Notes. **Keep my look** (or
   `tabnap setup iterm --keep-look`) only adds the button and the sidebar.
+- Hibernated tabs get a pixel-art sleeping icon (`sleeping.png`) instead of the drawn moon; `iterm.icon` still
+  overrides it.
 - New defaults, matching the maintainer's setup: auto-hibernate on (after 40 idle minutes), the session
   list called "Claude sessions" and showing your last prompt and reply, group suggestions on (asks before
   filing), and crash snapshots in `~/.local/state/tabnap/snapshots`. Settings you already chose stay.
