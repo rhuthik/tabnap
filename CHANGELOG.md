@@ -4,6 +4,9 @@
 
 ## 0.2.3 (2026-12-10)
 
+- Running the installer again while tabnap is running no longer leaves tabnap stopped. macOS was still
+  unloading the old service when the installer started the new one ("Bootstrap failed: 5: Input/output
+  error"); it now waits for the old one to go and retries.
 - Group suggestions work from the start and can start new groups. Before, they only ran once you had
   a group, and Claude could only pick an existing one. Now, for a session on a clearly separate topic,
   the session list asks "Start a new group “billing” with this session?"; later sessions on that topic are

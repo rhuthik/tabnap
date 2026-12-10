@@ -192,7 +192,7 @@ def serve(engine, loop, port, token):
     return port
 
 
-def api(path, method="POST", body=None, **params):
+def api(path, method="POST", body=None, timeout=None, **params):
     """Call the running daemon. Raises SystemExit with a readable message on failure."""
     try:
         with open(DAEMON_FILE) as fh:
@@ -203,7 +203,7 @@ def api(path, method="POST", body=None, **params):
     data = json.dumps(body).encode() if body is not None else (b"" if method == "POST" else None)
     req = urllib.request.Request(url, data=data, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=900 if path == "/api/hibernate_idle" else 60) as r:
+        with urllib.request.urlopen(req, timeout=timeout or (900 if path == "/api/hibernate_idle" else 60)) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
         try:

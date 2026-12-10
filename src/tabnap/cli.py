@@ -178,7 +178,7 @@ def wait_for_daemon(seconds=15):
         info = daemon_info()
         if info:
             try:
-                api("/api/state", method="GET")
+                api("/api/state", method="GET", timeout=3)
                 return info
             except SystemExit:
                 pass

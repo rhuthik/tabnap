@@ -4,6 +4,7 @@ import shutil
 from xml.sax.saxutils import escape
 import subprocess
 import sys
+import time
 
 from tabnap.config import HOME, LOG_FILE, STATE_DIR
 
@@ -46,7 +47,19 @@ def install():
             fh.write(plist)
         domain = f"gui/{os.getuid()}"
         subprocess.run(["launchctl", "bootout", f"{domain}/{LABEL}"], capture_output=True)
-        subprocess.run(["launchctl", "bootstrap", domain, PLIST], check=True)
+        # bootout returns before the old daemon is gone, and bootstrap fails ("5: Input/output error") until it
+        # is: wait for launchd to drop the job, then retry bootstrap a few times.
+        for _ in range(60):
+            if subprocess.run(["launchctl", "print", f"{domain}/{LABEL}"], capture_output=True).returncode != 0:
+                break
+            time.sleep(0.25)
+        for attempt in range(6):
+            r = subprocess.run(["launchctl", "bootstrap", domain, PLIST], capture_output=True, text=True)
+            if r.returncode == 0:
+                break
+            if attempt == 5:
+                raise RuntimeError(f"couldn't start the tabnap service: launchctl bootstrap: {r.stderr.strip()}")
+            time.sleep(1)
         return PLIST
     unit = f"""[Unit]
 Description=tabnap: hibernate idle AI agent sessions in terminal tabs
