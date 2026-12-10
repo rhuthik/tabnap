@@ -106,5 +106,26 @@ class Server(unittest.TestCase):
             loop.close()
 
 
+class PageScripts(unittest.TestCase):
+    """The pages' inline scripts parse (a syntax error blanks the whole window). Needs node; skipped without."""
+
+    def test_scripts_parse(self):
+        import shutil
+        import subprocess
+        from importlib import resources
+        from tabnap.groups import find_binary
+        node = shutil.which("node") or find_binary("node")
+        if not node:
+            self.skipTest("node not installed")
+        for page in ("app.html", "panel.html"):
+            text = resources.files("tabnap").joinpath(page).read_text("utf-8")
+            script = text[text.index("<script>") + 8:text.rindex("</script>")]
+            with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as fh:
+                fh.write(script)
+            out = subprocess.run([node, "--check", fh.name], capture_output=True, text=True)
+            os.unlink(fh.name)
+            self.assertEqual(out.returncode, 0, f"{page}: {out.stderr[-400:]}")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -156,13 +156,13 @@ def make_handler(engine, loop, token):
         def setup_step(self, step):
             from tabnap import onboard
             if step == "iterm_install":
-                onboard.install_iterm()
+                return {"ok": True, "started": onboard.start_iterm_install()}
             elif step == "iterm_api":
                 onboard.enable_api()
             elif step == "iterm_open":
                 onboard.open_iterm()
-            elif step == "statusbar":
-                return {"ok": True, **self.run(engine.add_status_bar_button())}
+            elif step in ("iterm_setup", "statusbar"):
+                return {"ok": True, **self.run(engine.setup_iterm())}
             elif step == "tmux":
                 return {"ok": True, "conf": onboard.setup_tmux()}
             elif step == "restart":

@@ -444,10 +444,41 @@ class ITerm(Terminal):
                     self.keys[f"{self.prefix}:{sid}"] = time.time()
 
 
-async def install_status_bar_button(connection, remove=False):
+STATUS_BAR_ADVANCED = {"algorithm": 0, "remove empty components": False, "font": ".AppleSystemUIFont 12",
+                       "auto-rainbow style": 2, "draw separator between status bar and terminal": False}
+
+
+def button_component(advanced):
+    return {
+        "class": "iTermStatusBarActionComponent",
+        "configuration": {
+            "knobs": {
+                "action": {"action": 60,  # KEY_ACTION_INVOKE_SCRIPT_FUNCTION
+                           "title": "\\(" + BAR_VAR + ")", "parameter": TOGGLE_INVOCATION,
+                           "version": 2, "escaping": 0, "applyMode": 0},
+                "base: priority": 5,
+                "base: compression resistance": 1,
+            },
+            "layout advanced configuration dictionary value": advanced,
+        },
+    }
+
+
+def new_status_bar_layout():
+    """A status bar holding only the tabnap button, pushed to the right by a spring."""
+    spring = {"class": "iTermStatusBarSpringComponent",
+              "configuration": {"knobs": {"base: priority": 5, "base: compression resistance": 1,
+                                          "iTermStatusBarSpringComponentSpringConstantKey": 0.01,
+                                          "iTermStatusBarSpringComponentSizeMultipleKey": 1},
+                                "layout advanced configuration dictionary value": STATUS_BAR_ADVANCED}}
+    return {"components": [spring, button_component(STATUS_BAR_ADVANCED)], "advanced configuration": STATUS_BAR_ADVANCED}
+
+
+async def install_status_bar_button(connection, remove=False, enable_default=False):
     """Append (or remove) a Custom Action button (title \\(user.tabnap_bar), click -> tabnap_toggle) on each
-    profile that shows a status bar. Returns {"added", "had", "no_bar"}: profile names in each case."""
-    result = {"added": [], "had": [], "no_bar": []}
+    profile that shows a status bar. With enable_default, when no profile shows one, turn the status bar on in
+    the default profile with just the button. Returns {"added", "had", "no_bar", "enabled"}: profile names."""
+    result = {"added": [], "had": [], "no_bar": [], "enabled": []}
     for partial in await iterm2.PartialProfile.async_query(connection):
         profile = await partial.async_get_full_profile()
         props = profile.all_properties
@@ -471,23 +502,29 @@ async def install_status_bar_button(connection, remove=False):
             print(f"  {profile.name}: already has the button")
             result["had"].append(profile.name)
             continue
-        components.append({
-            "class": "iTermStatusBarActionComponent",
-            "configuration": {
-                "knobs": {
-                    "action": {"action": 60,  # KEY_ACTION_INVOKE_SCRIPT_FUNCTION
-                               "title": "\\(" + BAR_VAR + ")", "parameter": TOGGLE_INVOCATION,
-                               "version": 2, "escaping": 0, "applyMode": 0},
-                    "base: priority": 5,
-                    "base: compression resistance": 1,
-                },
-                "layout advanced configuration dictionary value": layout.get("advanced configuration", {}),
-            },
-        })
+        components.append(button_component(layout.get("advanced configuration", {})))
         await profile._async_simple_set("Status Bar Layout", layout)  # pylint: disable=protected-access
         print(f"  {profile.name}: added the tabnap button to the status bar")
         result["added"].append(profile.name)
+    if enable_default and not remove and not result["added"] and not result["had"]:
+        profile = await iterm2.Profile.async_get_default(connection)
+        await profile._async_simple_set("Status Bar Layout", new_status_bar_layout())  # pylint: disable=protected-access
+        await profile._async_simple_set("Show Status Bar", True)  # pylint: disable=protected-access
+        print(f"  {profile.name}: turned the status bar on, with the tabnap button")
+        result["enabled"].append(profile.name)
     return result
+
+
+async def show_panel(connection, title):
+    """Open the Toolbelt (View > Toolbelt > Show Toolbelt) with tabnap's panel ticked, in the front window.
+    Returns whether anything had to change."""
+    changed = False
+    for ident in ("Show Toolbelt", f"Toolbelt.{title}"):
+        state = await iterm2.MainMenu.async_get_menu_item_state(connection, ident)
+        if not state.checked:
+            await iterm2.MainMenu.async_select_menu_item(connection, ident)
+            changed = True
+    return changed
 
 
 SLEEPING_ICON = [  # a crescent moon with z's, for hibernated tabs

@@ -3,8 +3,12 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
+import urllib.request
 
 from tabnap import wizard
+from tabnap.config import HOME
 from tabnap.groups import find_binary
 
 ITERM_DOWNLOAD = "https://iterm2.com/downloads.html"
@@ -29,7 +33,7 @@ def checks(connected):
         tmux_set = False
     return {
         "mac": mac,
-        "brew": bool(find_binary("brew")),
+        "job": dict(job),
         "agents": {name: bool(find_binary(name)) for name in ("claude", "codex")},
         "iterm": {"installed": wizard.iterm_installed(), "api": mac and wizard.iterm_api_enabled(),
                   "running": iterm_on, "package": package, "connected": "iterm" in connected},
@@ -41,16 +45,71 @@ def enable_api():
     subprocess.run(["defaults", "write", "com.googlecode.iterm2", "EnableAPIServer", "-bool", "true"], check=True)
 
 
-def install_iterm(timeout=900):
-    """brew install --cask iterm2, with the Python API switched on first so iTerm2's first start has it."""
-    brew = find_binary("brew")
-    if not brew:
-        raise RuntimeError(f"Homebrew isn't installed; download iTerm2 from {ITERM_DOWNLOAD}")
+ITERM_LATEST = "https://iterm2.com/downloads/stable/latest"
+ITERM_TEAM = "H7V7XYVQ7D"  # George Nachman, iTerm2's developer: the download must be signed by this team
+
+# The iTerm2 install runs in the background; the setup page polls this to show progress.
+job = {"state": "idle", "step": "", "done": 0, "total": 0, "error": ""}
+_job_lock = threading.Lock()
+
+
+def start_iterm_install():
+    with _job_lock:
+        if job["state"] == "running":
+            return False
+        job.update(state="running", step="Starting", done=0, total=0, error="")
+    threading.Thread(target=_run_iterm_install, daemon=True).start()
+    return True
+
+
+def _run_iterm_install():
+    try:
+        install_iterm()
+        job.update(state="done", step="Installed")
+    except Exception as e:  # pylint: disable=broad-except
+        job.update(state="failed", error=str(e)[:400] or type(e).__name__)
+
+
+def install_iterm(url=ITERM_LATEST):
+    """Download the latest iTerm2 from iterm2.com, check its signature, put it in /Applications (or
+    ~/Applications), switch the Python API on before its first start, and open it."""
+    if wizard.iterm_installed():
+        return
     enable_api()
-    out = subprocess.run([brew, "install", "--cask", "iterm2"], capture_output=True, text=True, timeout=timeout,
-                         check=False)
-    if out.returncode != 0 and not wizard.iterm_installed():
-        raise RuntimeError((out.stderr or out.stdout).strip()[-600:] or f"brew exited {out.returncode}")
+    tmp = tempfile.mkdtemp(prefix="tabnap-iterm-")
+    try:
+        job.update(step="Downloading")
+        zpath = os.path.join(tmp, "iTerm2.zip")
+        req = urllib.request.Request(url, headers={"User-Agent": "tabnap"})
+        with urllib.request.urlopen(req, timeout=60) as r, open(zpath, "wb") as out:
+            job["total"] = int(r.headers.get("Content-Length") or 0)
+            while chunk := r.read(1 << 18):
+                out.write(chunk)
+                job["done"] += len(chunk)
+        job.update(step="Unpacking")
+        subprocess.run(["ditto", "-x", "-k", zpath, tmp], check=True, capture_output=True)
+        app = os.path.join(tmp, "iTerm.app")
+        if not os.path.isdir(app):
+            raise RuntimeError("the download didn't contain iTerm.app")
+        job.update(step="Checking signature")
+        check_signature(app)
+        job.update(step="Installing")
+        dest_dir = "/Applications" if os.access("/Applications", os.W_OK) else os.path.join(HOME, "Applications")
+        os.makedirs(dest_dir, exist_ok=True)
+        shutil.move(app, os.path.join(dest_dir, "iTerm.app"))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    open_iterm()
+
+
+def check_signature(app):
+    """Raise unless `app` has a valid signature from iTerm2's developer."""
+    v = subprocess.run(["codesign", "--verify", "--deep", "--strict", app], capture_output=True, text=True)
+    if v.returncode != 0:
+        raise RuntimeError(f"iTerm2's signature didn't verify: {v.stderr.strip()[:200]}")
+    info = subprocess.run(["codesign", "-dv", app], capture_output=True, text=True).stderr
+    if f"TeamIdentifier={ITERM_TEAM}" not in info:
+        raise RuntimeError("the download isn't signed by iTerm2's developer; not installing it")
 
 
 def open_iterm():

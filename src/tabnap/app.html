@@ -221,7 +221,7 @@ function show(v) {
   else $("next").style.display = "";
   $("footNote").textContent = "";
   clearInterval(pollTimer);
-  if (v === "setup") { renderChecks(); pollTimer = setInterval(renderChecks, 2000); }
+  if (v === "setup") { renderChecks(); pollTimer = setInterval(renderChecks, 1000); }
   if (v === "features") renderOpts();
   if (v === "tour") renderTour();
   if (v === "update") renderUpdate();
@@ -263,46 +263,58 @@ async function renderBar() {
 document.addEventListener("click", e => { const g = e.target.closest("[data-go]"); if (g) { flow = false; show(g.dataset.go); } });
 
 /* ---------- setup ---------- */
-async function act(btn, step, msg) {
-  btn.disabled = true; btn.classList.add("busy"); const label = btn.textContent; btn.textContent = msg || "Working…";
-  try { const r = await post("/api/setup", {do: step}); await renderChecks(r); }
+let pending = "";  // the setup step whose request is in flight (polling re-renders the buttons meanwhile)
+async function act(btn, step) {
+  pending = step; await renderChecks();
+  try { const r = await post("/api/setup", {do: step}); if (step === "iterm_setup") itermResult = r; }
   catch (e) { $("footNote").textContent = e.message; }
-  finally { btn.disabled = false; btn.classList.remove("busy"); btn.textContent = label; }
+  finally { pending = ""; await renderChecks(); }
 }
-let barResult = null;
-async function renderChecks(result) {
-  if (result && result.added) barResult = result;
+const button = (step, label, busyLabel, cls = "btn") => pending === step
+  ? `<button class="${cls} small busy" disabled>${busyLabel}</button>` : `<button class="${cls} small" data-do="${step}">${label}</button>`;
+let itermResult = null, lastChecks = "";
+function installProgress(job) {
+  if (job.step === "Downloading" && job.total) return `Downloading ${Math.round(100 * job.done / job.total)}%`;
+  return (job.step || "Starting") + "…";
+}
+async function renderChecks() {
   try { setup = await get("/api/setup"); } catch (e) { return; }
   if (!startTerminals) startTerminals = setup.terminals;
-  const s = setup, it = s.iterm, rows = [];
+  const s = setup, it = s.iterm, rows = [], job = s.job || {};
   const anyAgent = s.agents.claude || s.agents.codex;
   rows.push({ok: anyAgent, t: "Claude Code or Codex",
     d: anyAgent ? "Found: " + ["claude", "codex"].filter(a => s.agents[a]).map(a => `<code>${a}</code>`).join(" and ") + "."
                 : "tabnap puts these agents to sleep. Install one, then come back.",
     a: anyAgent ? "" : `<a class="ghost small" href="https://docs.claude.com/en/docs/claude-code/setup" target="_blank">Install Claude Code</a>`});
   if (s.mac) {
-    rows.push({ok: it.installed, t: "iTerm2",
-      d: it.installed ? "Installed." : "The terminal tabnap knows best. Or skip it and use tmux.",
-      a: it.installed ? "" : s.brew ? `<button class="btn small" data-do="iterm_install" data-msg="Installing…">Install iTerm2</button>`
-                                    : `<a class="ghost small" href="https://iterm2.com/downloads.html" target="_blank">Download iTerm2</a>`});
+    const installing = job.state === "running";
+    rows.push({ok: it.installed, warn: installing, t: "iTerm2",
+      d: it.installed ? (job.state === "done" ? "Installed and opened. If macOS asks whether tabnap may control iTerm2, click OK." : "Installed.")
+         : installing ? "Downloading from iterm2.com and checking it's signed by iTerm2's developer. About 80 MB."
+         : job.state === "failed" ? `<span class="note">Couldn't install: ${esc(job.error)}</span> <a href="https://iterm2.com/downloads.html" target="_blank">Download it yourself</a>.`
+         : "The terminal tabnap knows best. Or skip it and use tmux.",
+      a: it.installed ? "" : installing ? `<button class="btn small busy" disabled>${installProgress(job)}</button>`
+         : `<button class="btn small" data-do="iterm_install">${job.state === "failed" ? "Try again" : "Install iTerm2"}</button>`});
     if (it.installed) {
       const needRestart = it.api && it.running && !it.connected;
       rows.push({ok: it.api, t: "iTerm2 Python API",
         d: !it.api ? "Lets tabnap see your tabs and add icons, the sidebar and the button."
            : needRestart ? 'On. <span class="note">Quit iTerm2 (⌘Q) and open it again so it takes effect.</span>' : "On.",
-        a: it.api ? "" : `<button class="btn small" data-do="iterm_api">Turn on</button>`});
+        a: it.api ? "" : button("iterm_api", "Turn on", "Turning on…")});
       if (it.api) rows.push({ok: it.connected, warn: !it.connected, t: "Connected to iTerm2",
         d: it.connected ? "tabnap sees your iTerm2 tabs." : !it.running ? "Open iTerm2 and tabnap connects within a few seconds."
            : !it.package ? 'The iTerm2 support package is missing. Run <code>uv tool install --force "tabnap[iterm] @ git+https://github.com/rhuthik/tabnap"</code>.'
-           : !setup.terminals.includes("iterm") ? "iTerm2 is switched off in Features." : 'Waiting… If macOS asks whether tabnap may control iTerm2, click Allow.',
-        a: it.running ? "" : `<button class="ghost small" data-do="iterm_open">Open iTerm2</button>`});
+           : !setup.terminals.includes("iterm") ? "iTerm2 is switched off in Features." : 'Waiting… If macOS asks whether tabnap may control iTerm2, click OK.',
+        a: it.running ? "" : button("iterm_open", "Open iTerm2", "Opening…", "ghost")});
       if (it.connected) {
-        let d = "A Wake / Hibernate button in each tab's status bar.";
-        if (barResult) d = barResult.added.length ? `Added to ${barResult.added.map(esc).join(", ")}.`
-          : barResult.had.length ? "Already there." : '<span class="note">None of your profiles shows a status bar. Turn it on in iTerm2 › Settings › Profiles › Session › Status bar enabled, then add the button again.</span>';
-        const done = barResult && (barResult.added.length || barResult.had.length);
-        rows.push({ok: done, t: "Status bar button", d, a: done ? "" : `<button class="btn small" data-do="statusbar">Add button</button>`});
-        rows.push({ok: null, t: "Sidebar", d: `In iTerm2: View › Toolbelt › Show Toolbelt, then View › Toolbelt › ${esc(PANEL_TITLE)}. It lists every session, like this window does.`});
+        const r = itermResult;
+        let d = `Adds a Wake / Hibernate button to each tab's status bar (turning the status bar on if it's off) and opens the sidebar with the ${esc(PANEL_TITLE)} list.`;
+        if (r) {
+          const bar = r.enabled && r.enabled.length ? `Turned on the status bar in ${r.enabled.map(esc).join(", ")}, with the button.`
+            : r.added.length ? `Added the button to ${r.added.map(esc).join(", ")}.` : "The button was already there.";
+          d = bar + " " + (r.panel_error ? `<span class="note">${esc(r.panel_error)}.</span>` : "The sidebar is open.");
+        }
+        rows.push({ok: !!r, t: "Set up iTerm2", d, a: r ? "" : button("iterm_setup", "Set up iTerm2", "Setting up…")});
       }
     }
   }
@@ -310,10 +322,13 @@ async function renderChecks(result) {
   rows.push({ok: tm.configured, skip: !tm.installed, t: "tmux" + (s.mac ? " (optional)" : ""),
     d: !tm.installed ? "Not installed. Only needed if you run your agents inside tmux."
        : tm.configured ? "Status line labels, and prefix + N opens the session list." : "Adds state labels to the status line and prefix + N for the session list.",
-    a: tm.installed && !tm.configured ? `<button class="ghost small" data-do="tmux">Set up</button>` : ""});
-  $("checks").innerHTML = rows.map(r => `<div class="check ${r.ok ? "ok" : r.skip ? "skip" : r.warn ? "warn" : r.ok === null ? "" : "bad"}">
+    a: tm.installed && !tm.configured ? button("tmux", "Set up", "Setting up…", "ghost") : ""});
+  const html = rows.map(r => `<div class="check ${r.ok ? "ok" : r.skip ? "skip" : r.warn ? "warn" : r.ok === null ? "" : "bad"}">
       <span class="st"></span><div class="ct">${r.t}</div><div class="act">${r.a || ""}</div><div class="cd">${r.d}</div></div>`).join("");
-  $("checks").querySelectorAll("[data-do]").forEach(b => b.onclick = () => act(b, b.dataset.do, b.dataset.msg));
+  if (html === lastChecks) return;  // redraw only on change, so a click never lands on a replaced button
+  lastChecks = html;
+  $("checks").innerHTML = html;
+  $("checks").querySelectorAll("[data-do]").forEach(b => b.onclick = () => act(b, b.dataset.do));
 }
 
 /* ---------- features ---------- */

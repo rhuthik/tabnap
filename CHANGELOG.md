@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Setup window: **Install iTerm2** downloads it from iterm2.com and shows progress on the button
+  (downloading %, unpacking, checking the signature) instead of running Homebrew, which could wait
+  forever on a password or an update without saying so. The download must be signed by iTerm2's
+  developer, and iTerm2 opens when it's done.
+- Setup window: one **Set up iTerm2** step does what took several manual steps: it adds the
+  Wake/Hibernate button to every profile with a status bar, turns the status bar on in the default
+  profile when none has one, and opens the Toolbelt with the session list. `tabnap setup iterm` does
+  the same from a terminal.
+- Setup window: the checklist only redraws when something changes, so a click can't land on a button
+  that's being replaced.
+
 ## 0.2.0 (2026-12-01)
 
 - **Tabnap window** (macOS): setup, a walkthrough, updates and the session list in one native window. The

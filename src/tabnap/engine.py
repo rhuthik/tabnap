@@ -1059,12 +1059,20 @@ class Engine:
         self.loop.call_later(delay, os._exit, 0)
         return True
 
-    async def add_status_bar_button(self):
-        from tabnap.terminals.iterm import install_status_bar_button
+    async def setup_iterm(self):
+        """The status bar button on every profile with a status bar (or the default profile's bar switched on
+        with it), and the Toolbelt open on tabnap's panel. Returns what changed."""
+        from tabnap.terminals.iterm import install_status_bar_button, show_panel
         term = next((t for t in self.terminals if t.kind == "iterm" and t.up), None)
         if not term:
             raise ActionError("tabnap isn't connected to iTerm2 yet")
-        return await install_status_bar_button(term.conn)
+        result = await install_status_bar_button(term.conn, enable_default=True)
+        try:
+            result["panel"] = await show_panel(term.conn, self.cfg.panel_title)
+        except Exception as e:  # pylint: disable=broad-except
+            log(f"couldn't open the Toolbelt: {type(e).__name__}: {e}")
+            result["panel_error"] = f"Open it from View › Toolbelt › {self.cfg.panel_title}"
+        return result
 
     async def run_updates(self):
         from tabnap import updates

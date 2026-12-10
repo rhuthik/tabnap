@@ -33,7 +33,7 @@ curl -fsSL https://raw.githubusercontent.com/rhuthik/tabnap/main/install.sh | sh
 
 This installs the `tabnap` command with [uv](https://docs.astral.sh/uv) (or pipx), starts the daemon at login, and on a Mac opens the **Tabnap window** (`~/Applications/Tabnap.app`):
 
-- **Set up**: checks for Claude Code / Codex, installs iTerm2 with Homebrew if you don't have it, turns on its Python API, adds the status bar button, sets up tmux.
+- **Set up**: checks for Claude Code / Codex, downloads iTerm2 from iterm2.com if you don't have it (checking it's signed by iTerm2's developer), turns on its Python API before iTerm2's first start, then in one click adds the Wake/Hibernate button to the status bar (turning the status bar on if no profile shows one) and opens the sidebar with the session list. Also sets up tmux.
 - **Features**: switch each one on or off.
 - **Walkthrough**: what tabnap does and how to use it. Reopen it any time from the window.
 

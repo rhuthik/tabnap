@@ -231,10 +231,15 @@ def cmd_setup(what):
         print(f"Wrote {path}. Add this line to ~/.tmux.conf, then reload tmux:\n\n  source-file {path}\n")
         return
     if what == "iterm":
-        from tabnap.terminals.iterm import install_status_bar_button
+        from tabnap.terminals.iterm import install_status_bar_button, show_panel
         import iterm2
-        iterm2.run_until_complete(install_status_bar_button)
-        print(f"Sidebar panel: View > Toolbelt > {config.load().panel_title}.")
+        title = config.load().panel_title
+
+        async def setup(conn):
+            await install_status_bar_button(conn, enable_default=True)
+            if await show_panel(conn, title):
+                print(f"Opened the Toolbelt with the {title} panel.")
+        iterm2.run_until_complete(setup)
         return
     raise SystemExit("usage: tabnap setup tmux|iterm")
 

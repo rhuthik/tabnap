@@ -147,7 +147,7 @@ def run(assume_yes=False):
             from tabnap.terminals.iterm import install_status_bar_button, iterm_running
             if iterm_running() and iterm_api_enabled():
                 print("iTerm2 status bar:")
-                iterm2.run_until_complete(install_status_bar_button)
+                iterm2.run_until_complete(lambda conn: install_status_bar_button(conn, enable_default=True))
             else:
                 print("iTerm2: open iTerm2, then run `tabnap setup iterm` to add the status bar button.")
         except ImportError:
