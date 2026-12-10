@@ -43,6 +43,14 @@ class PickGroup(unittest.TestCase):
         self.assertEqual(groups.pick_group("none", names), "")
         self.assertEqual(groups.pick_group("I think oncall", names), "")
 
+    def test_new_group(self):
+        names = ["oncall"]
+        self.assertEqual(groups.pick("new: Billing Export", names), ("billing export", True))
+        self.assertEqual(groups.pick("`new: oncall`", names), ("oncall", False))   # exists: a move
+        self.assertEqual(groups.pick("new: <script>x", names), ("scriptx", True))
+        self.assertEqual(groups.pick("new: ", names), ("", False))
+        self.assertEqual(groups.pick("none\nbecause", names), ("", False))
+
 
 class Collapse(unittest.TestCase):
     def test_only_when_all_asleep_and_unfocused(self):

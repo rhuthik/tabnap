@@ -324,6 +324,18 @@ class TabGroups(unittest.TestCase):
         self.assertEqual(self.term.filed, [("firequest", ["fake:1"])])
         self.assertEqual(self.e.state["groups"]["s1"]["group"], "firequest")
 
+    def test_new_group_is_proposed_even_with_no_groups_yet(self):
+        self.e.panes = {"fake:1": self.pane("fake:1")}
+        self.e.rows = [{"id": "fake:1", "session_id": "s1", "title": "Billing export", "group": ""}]
+        self.assertEqual([r["id"] for r in self.e.suggestion_candidates()], ["fake:1"])
+        self.e.state["suggested"] = {"s1": {"group": "billing", "new": True, "answer": None}}
+        rows = [{"id": "fake:1", "state": "idle", "title": "Billing export", "session_id": "s1", "group": ""}]
+        self.e.asks = self.e.build_asks(rows)
+        self.assertIn("new group", self.e.asks[0]["text"])
+        self.assertEqual(self.e.asks[0]["choices"][0], ["yes", "Create billing"])
+        asyncio.run(self.e.answer("group:s1", "yes"))
+        self.assertEqual(self.term.filed, [("billing", ["fake:1"])])
+
     def test_same_conversation_in_two_open_tabs_is_not_a_move(self):
         # Resuming one conversation in a second tab must not pull that tab into the first tab's group.
         panes = {"fake:1": self.pane("fake:1", "personal", "g1"), "fake:2": self.pane("fake:2")}

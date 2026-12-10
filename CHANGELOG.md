@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.2.3 (2026-12-10)
+
+- Group suggestions work from the start and can start new groups. Before, they only ran once you had
+  a group, and Claude could only pick an existing one. Now, for a session on a clearly separate topic,
+  the session list asks "Start a new group “billing” with this session?"; later sessions on that topic are
+  offered that group. Nothing is filed until you say yes.
 ## 0.2.2 (2026-12-10)
 
 - iTerm2 connects on a fresh Mac. iTerm2 only gives out API access after macOS asks the user whether the

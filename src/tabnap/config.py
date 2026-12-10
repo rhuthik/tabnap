@@ -57,7 +57,8 @@ SETTINGS = [
     Setting("features.collapse_groups", "collapse_groups", "bool",
             "iTerm2: collapse a tab group while every tab in it is hibernated, expand it when one wakes"),
     Setting("features.group_suggestions", "group_suggestions", "bool",
-            "ask in the panel before filing a new session into the tab group Claude picks for it "
+            "ask in the panel before filing a new session into the tab group Claude picks for it, or starting the new "
+            "group it proposes "
             "(sends its title, folder and last prompt to Claude)"),
     Setting("features.update_check", "update_check", "bool",
             "check GitHub once a day for a new tabnap release (sends only tabnap's version) and offer to install it"),

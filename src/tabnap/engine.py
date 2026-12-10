@@ -487,9 +487,14 @@ class Engine:
             sid = r.get("session_id")
             s = self.state["suggested"].get(sid) if sid else None
             if s and s.get("group") and s.get("answer") is None and not r.get("group"):
+                # A proposed new group may exist by now (you said yes for another tab): then it's a move.
+                new = s.get("new") and not any(x.get("group") == s["group"] for x in rows)
                 asks.append({"id": f"group:{sid}", "kind": "group", "tab": r["id"], "title": r["title"],
-                             "group": s["group"], "text": f"Put this session in {s['group']}?",
-                             "choices": [["yes", f"Move to {s['group']}"], ["no", "No"]]})
+                             "group": s["group"],
+                             "text": f"Start a new group “{s['group']}” with this session?" if new
+                             else f"Put this session in {s['group']}?",
+                             "choices": [["yes", f"Create {s['group']}" if new else f"Move to {s['group']}"],
+                                         ["no", "No"]]})
         if self.cfg.stale_days:
             stale = [r for r in rows if r["state"] == "hibernated" and r.get("session_id")
                      and r.get("asleep_min", 0) >= self.cfg.stale_days * 1440
@@ -531,10 +536,8 @@ class Engine:
     # --- "which group does this belong in?" (off unless features.group_suggestions) ---
 
     def suggestion_candidates(self):
-        """Sessions to ask Claude about: in a terminal with groups, not in one, never decided before."""
-        names = {r.get("group") for r in self.rows if r.get("group")}
-        if not names:
-            return []
+        """Sessions to ask Claude about: in a terminal with groups, not in one, never decided before. Also when
+        there are no groups yet: Claude can propose the first ones."""
         out = []
         for r in self.rows:
             sid, pane = r.get("session_id"), self.panes.get(r["id"])
@@ -551,14 +554,14 @@ class Engine:
             for r in self.suggestion_candidates()[:1]:  # one at a time: each is a model call
                 sid = r["session_id"]
                 try:
-                    name = await asyncio.get_running_loop().run_in_executor(None, self.classify, r)
+                    name, new = await asyncio.get_running_loop().run_in_executor(None, self.classify, r)
                 except Exception as e:  # pylint: disable=broad-except
                     log(f"group suggestion for '{r['title']}' failed: {type(e).__name__}: {e}")
-                    name = ""
-                self.state["suggested"][sid] = {"group": name, "answer": None, "at": time.time()}
+                    name, new = "", False
+                self.state["suggested"][sid] = {"group": name, "new": new, "answer": None, "at": time.time()}
                 save_state(self.state)
                 if name:
-                    log(f"suggested group {name} for '{r['title']}'")
+                    log(f"suggested {'new ' if new else ''}group {name} for '{r['title']}'")
                     self.nudge()
 
     def classify(self, row):
