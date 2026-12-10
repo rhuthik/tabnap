@@ -37,7 +37,7 @@ This installs the `tabnap` command with [uv](https://docs.astral.sh/uv) (or pipx
 - **Features**: switch each one on or off.
 - **Walkthrough**: what tabnap does and how to use it. Reopen it any time from the window.
 
-The first time tabnap connects to iTerm2, macOS asks whether **Tabnap may control iTerm2**: click OK. Optionally, **Use tabnap's layout** gives iTerm2 dark colours, tabs on the left and the sidebar with the session list and Notes.
+The first time tabnap connects to iTerm2, macOS asks whether **Tabnap may control iTerm2**: click OK. **Set up iTerm2** then gives iTerm2 tabnap's look (dark colours, tabs on the left, a status bar with the Wake/Hibernate button, the sidebar with the session list and Notes); **Keep my look** only adds the button and the sidebar. Maintainers change the look by setting up their own iTerm2 and running `tabnap look export`.
 
 Over SSH, on Linux, or with `TABNAP_CLI=1`, the same questions are asked in the terminal (`tabnap install`). Nothing is installed system-wide.
 

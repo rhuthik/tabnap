@@ -96,7 +96,7 @@ def load_state(path=None):
         st = {}
     st.setdefault("tabs", {})      # pane key -> hibernated tab record
     st.setdefault("pinned", [])    # agent session ids that are never auto-hibernated
-    st.setdefault("auto", False)
+    st.setdefault("auto", True)
     st.setdefault("groups", {})    # agent session id -> {group, pane, at}: its tab group, to restore it
     st.setdefault("suggested", {}) # agent session id -> {group, answer}: Claude's group pick and your answer
     st.setdefault("keep", {})      # agent session id -> don't ask "still need this tab?" before this time
@@ -1064,29 +1064,25 @@ class Engine:
         self.loop.call_later(delay, os._exit, 0)
         return True
 
-    async def setup_iterm(self):
-        """The status bar button on every profile with a status bar (or the default profile's bar switched on
-        with it), and the Toolbelt open on tabnap's panel. Returns what changed."""
-        from tabnap.terminals.iterm import install_status_bar_button, show_panel
+    async def setup_iterm(self, keep_look=False):
+        """tabnap's look (unless keep_look), the status bar button on every profile with a status bar (or the
+        default profile's bar switched on with it), and the Toolbelt open on tabnap's panel. Returns what
+        changed."""
+        from tabnap.terminals.iterm import apply_look, install_status_bar_button, show_panel
         term = next((t for t in self.terminals if t.kind == "iterm" and t.up), None)
         if not term:
             raise ActionError("tabnap isn't connected to iTerm2 yet")
+        if not keep_look:
+            await apply_look(term.conn, self.cfg.panel_title)
+            log("applied tabnap's iTerm2 look")
         result = await install_status_bar_button(term.conn, enable_default=True)
+        result["look"] = not keep_look
         try:
             result["panel"] = await show_panel(term.conn, self.cfg.panel_title)
         except Exception as e:  # pylint: disable=broad-except
             log(f"couldn't open the Toolbelt: {type(e).__name__}: {e}")
             result["panel_error"] = f"Open it from View › Toolbelt › {self.cfg.panel_title}"
         return result
-
-    async def apply_iterm_look(self):
-        from tabnap.terminals.iterm import apply_look
-        term = next((t for t in self.terminals if t.kind == "iterm" and t.up), None)
-        if not term:
-            raise ActionError("tabnap isn't connected to iTerm2 yet")
-        await apply_look(term.conn, self.cfg.panel_title)
-        log("applied tabnap's iTerm2 layout")
-        return {}
 
     async def run_updates(self):
         from tabnap import updates

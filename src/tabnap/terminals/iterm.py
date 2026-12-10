@@ -577,26 +577,76 @@ async def install_status_bar_button(connection, remove=False, enable_default=Fal
     return result
 
 
-# "tabnap's layout": the iTerm2 setup tabnap is designed around. Global preferences: Minimal theme, tabs in a
-# bar on the left (room for long session titles, and groups read as folders).
-LOOK_PREFS = {"TabStyleWithAutomaticOption": 5, "TabViewType": 2, "LeftTabBarWidth": 260}
-LOOK_PRESET = "Dark Background"
+# "tabnap's look": the maintainer's iTerm2 setup, captured with `tabnap look export` into look.json and applied
+# by the setup window. Global preferences (theme, tab bar on the left, ...), the default profile's colours,
+# font and status bar, and which Toolbelt tools are open.
+LOOK_PREFS = ["TabStyleWithAutomaticOption", "TabViewType", "LeftTabBarWidth", "HideTab", "StatusBarPosition",
+              "HideTabNumber", "HideTabCloseButton", "HideActivityIndicator", "ShowNewOutputIndicator",
+              "StretchTabsToFillBar", "HideScrollbar", "SplitPaneDimmingAmount", "DimInactiveSplitPanes",
+              "ShowPaneTitles", "HTMLTabTitles"]
+LOOK_PROFILE = ["Normal Font", "Non Ascii Font", "Use Non-ASCII Font", "Horizontal Spacing", "Vertical Spacing",
+                "Use Bold Font", "Use Italic Font", "Thin Strokes", "ASCII Anti Aliased", "Non-ASCII Anti Aliased",
+                "Transparency", "Blur", "Blur Radius", "Cursor Type", "Blinking Cursor", "Minimum Contrast",
+                "Show Status Bar", "Status Bar Layout"]
+TOOLS = ["Notes", "Profiles", "Jobs", "Command History", "Recent Directories", "Captured Output",
+         "Paste History", "Actions", "Snippets", "Named Marks"]
 
 
-async def dark_colors(connection, profile):
-    """One dark colour set for `profile`, in light and dark mode alike."""
-    preset = await iterm2.ColorPreset.async_get(connection, LOOK_PRESET)
-    await profile.async_set_use_separate_colors_for_light_and_dark_mode(False)
-    await profile.async_set_color_preset(preset)
+def is_color(value):
+    return isinstance(value, dict) and "Red Component" in value
 
 
-async def apply_look(connection, title):
-    """tabnap's layout: LOOK_PREFS, dark colours in the default profile, and the Toolbelt open on the session
-    list and Notes."""
-    for key, value in LOOK_PREFS.items():
+def read_prefs():
+    import plistlib
+    out = subprocess.run(["defaults", "export", "com.googlecode.iterm2", "-"], capture_output=True)
+    try:
+        return plistlib.loads(out.stdout) if out.returncode == 0 else {}
+    except Exception:  # pylint: disable=broad-except
+        return {}
+
+
+async def export_look(connection):
+    """The current iTerm2 setup as a look (see LOOK_PREFS). Colours are taken as they show in dark mode."""
+    prefs = read_prefs()
+    props = (await iterm2.Profile.async_get_default(connection)).all_properties
+    dark = props.get("Use Separate Colors for Light and Dark Mode")
+    colors = {}
+    for key, value in props.items():
+        if not is_color(value) or key.endswith(" (Light)"):
+            continue
+        if key.endswith(" (Dark)"):
+            if dark:
+                colors[key[:-len(" (Dark)")]] = value
+        elif not dark or f"{key} (Dark)" not in props:
+            colors.setdefault(key, value)
+    tools = []
+    for name in TOOLS:
+        try:
+            if (await iterm2.MainMenu.async_get_menu_item_state(connection, f"Toolbelt.{name}")).checked:
+                tools.append(name)
+        except Exception:  # pylint: disable=broad-except
+            pass
+    return {"prefs": {k: prefs[k] for k in LOOK_PREFS if k in prefs},
+            "profile": {k: props[k] for k in LOOK_PROFILE if k in props},
+            "colors": colors, "tools": tools}
+
+
+def load_look():
+    from importlib import resources
+    return json.loads(resources.files("tabnap").joinpath("look.json").read_text("utf-8"))
+
+
+async def apply_look(connection, title, look=None):
+    """Apply a look (default: the one shipped with tabnap) to iTerm2 and its default profile, and open the
+    Toolbelt on the session list and the look's tools."""
+    look = look or load_look()
+    for key, value in look["prefs"].items():
         await iterm2.async_set_preference(connection, key, value)
-    await dark_colors(connection, await iterm2.Profile.async_get_default(connection))
-    await show_panel(connection, title, extra=("Notes",))
+    profile = await iterm2.Profile.async_get_default(connection)
+    await profile.async_set_use_separate_colors_for_light_and_dark_mode(False)
+    for key, value in {**look["colors"], **look["profile"]}.items():
+        await profile._async_simple_set(key, value)  # pylint: disable=protected-access
+    await show_panel(connection, title, extra=look.get("tools", ()))
 
 
 async def show_panel(connection, title, extra=()):

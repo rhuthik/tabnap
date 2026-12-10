@@ -163,10 +163,8 @@ def make_handler(engine, loop, token):
                 onboard.enable_api()
             elif step == "iterm_open":
                 onboard.open_iterm()
-            elif step in ("iterm_setup", "statusbar"):
-                return {"ok": True, **self.run(engine.setup_iterm())}
-            elif step == "look":
-                return {"ok": True, **self.run(engine.apply_iterm_look())}
+            elif step in ("iterm_setup", "iterm_setup_keep", "statusbar"):
+                return {"ok": True, **self.run(engine.setup_iterm(keep_look=step != "iterm_setup"))}
             elif step == "tmux":
                 return {"ok": True, "conf": onboard.setup_tmux()}
             elif step == "restart":

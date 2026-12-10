@@ -2,6 +2,7 @@
 
   tabnap onboard            macOS: start tabnap and open the setup window (what the installer runs)
   tabnap install            the same setup as questions in the terminal (--yes: defaults)
+  tabnap look export|apply  capture this iTerm2's setup as tabnap's look / apply the shipped look
   tabnap app [page]         open the Tabnap window (pages: tour, update, setup, sessions)
   tabnap update             install the newest release (--check: only say whether there is one)
   tabnap status             agent sessions and their state
@@ -18,7 +19,7 @@
   tabnap auto on|off        auto-hibernate idle sessions after idle_minutes (default 40)
   tabnap panel              open the session panel in your browser
   tabnap setup tmux         status-line format + popup key for tmux
-  tabnap setup iterm        add the Wake/Hibernate button to iTerm2 status bars
+  tabnap setup iterm        tabnap's look, the Wake/Hibernate button and the sidebar (--keep-look: no look)
   tabnap config             show every setting; `tabnap config set <key> <value>` changes one (applied live)
   tabnap doctor             check what tabnap can see
   tabnap snapshot           the newest crash snapshot as paste-able resume commands
@@ -220,7 +221,30 @@ def cmd_update(check_only=False):
     print(f"Installed {r['latest']}." + (" tabnap is restarting." if r.get("restarting") else " Run tabnap restart."))
 
 
-def cmd_setup(what):
+def cmd_look(args):
+    """tabnap look export [file]: capture this iTerm2's setup as tabnap's look (maintainers: into
+    src/tabnap/look.json). tabnap look apply: apply the shipped look to this iTerm2."""
+    import iterm2
+    from tabnap.terminals.iterm import apply_look, export_look
+    sub = args[0] if args else ""
+    if sub == "export":
+        path = args[1] if len(args) > 1 else os.path.join(os.path.dirname(__file__), "look.json")
+
+        async def run(conn):
+            look = await export_look(conn)
+            with open(path, "w") as fh:
+                json.dump(look, fh, indent=1, sort_keys=True)
+            print(f"Wrote {path}: {len(look['prefs'])} preferences, {len(look['profile'])} profile settings, "
+                  f"{len(look['colors'])} colours, tools: {', '.join(look['tools']) or 'none'}")
+        return iterm2.run_until_complete(run)
+    if sub == "apply":
+        title = config.load().panel_title
+        iterm2.run_until_complete(lambda conn: apply_look(conn, title))
+        return print("Applied tabnap's look to iTerm2 and its default profile.")
+    raise SystemExit("usage: tabnap look export [file] | tabnap look apply")
+
+
+def cmd_setup(what, keep_look=False):
     if what == "tmux":
         from tabnap.terminals.tmux import SNIPPET
         exe = shutil.which("tabnap") or f"{sys.executable} -m tabnap"
@@ -231,11 +255,14 @@ def cmd_setup(what):
         print(f"Wrote {path}. Add this line to ~/.tmux.conf, then reload tmux:\n\n  source-file {path}\n")
         return
     if what == "iterm":
-        from tabnap.terminals.iterm import install_status_bar_button, show_panel
+        from tabnap.terminals.iterm import apply_look, install_status_bar_button, show_panel
         import iterm2
         title = config.load().panel_title
 
         async def setup(conn):
+            if not keep_look:
+                await apply_look(conn, title)
+                print("Applied tabnap's look (tabnap setup iterm --keep-look skips it).")
             await install_status_bar_button(conn, enable_default=True)
             if await show_panel(conn, title):
                 print(f"Opened the Toolbelt with the {title} panel.")
@@ -442,13 +469,15 @@ def main(argv=None):
     if cmd == "panel":
         return cmd_panel()
     if cmd == "setup" and args:
-        return cmd_setup(args[0])
+        return cmd_setup(args[0], keep_look="--keep-look" in args)
     if cmd == "config":
         return cmd_config(args)
     if cmd == "doctor":
         return cmd_doctor()
     if cmd == "snapshot":
         return cmd_snapshot(before_boot="--before-boot" in args)
+    if cmd == "look":
+        return cmd_look(args)
     if cmd == "app":
         return cmd_app(args[0] if args else "")
     if cmd == "onboard":

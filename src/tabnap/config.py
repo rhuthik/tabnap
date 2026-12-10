@@ -92,19 +92,19 @@ BY_KEY = {s.key: s for s in SETTINGS}
 class Config:
     idle_minutes: float = 40
     bloat_mb: float = 1500
-    panel_title: str = "Agent sessions"
+    panel_title: str = "Claude sessions"
     port: int = 47817
     terminals: list = field(default_factory=lambda: ["iterm", "tmux"])
     max_awake: int = 0
     auto_agents: list = field(default_factory=lambda: list(AGENT_NAMES))
     skip_dirs: list = field(default_factory=list)
-    context: bool = False
+    context: bool = True
     needs_pulse: bool = True
     title_spinner: bool = True
     tab_icon: bool = True
     collapse_groups: bool = True
     stale_days: float = 7
-    group_suggestions: bool = False
+    group_suggestions: bool = True
     suggest_command: str = ('claude -p --model haiku --setting-sources "" --strict-mcp-config --tools "" '
                             '--no-session-persistence')
     update_check: bool = True
@@ -118,7 +118,7 @@ class Config:
     iterm_window: str = ""
     iterm_icon: str = ""
     iterm_group_colors: dict = field(default_factory=dict)
-    snapshot_dir: str = ""
+    snapshot_dir: str = os.path.join(STATE_DIR, "snapshots")
     snapshot_name: str = "tabnap-%Y%m%d-%H%M.json"
     snapshot_minutes: float = 15
     snapshot_keep: int = 3

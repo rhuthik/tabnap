@@ -266,13 +266,13 @@ document.addEventListener("click", e => { const g = e.target.closest("[data-go]"
 let pending = "";  // the setup step whose request is in flight (polling re-renders the buttons meanwhile)
 async function act(btn, step) {
   pending = step; await renderChecks();
-  try { const r = await post("/api/setup", {do: step}); if (step === "iterm_setup") itermResult = r; if (step === "look") lookDone = true; }
+  try { const r = await post("/api/setup", {do: step}); if (step.startsWith("iterm_setup")) itermResult = r; }
   catch (e) { $("footNote").textContent = e.message; }
   finally { pending = ""; await renderChecks(); }
 }
 const button = (step, label, busyLabel, cls = "btn") => pending === step
   ? `<button class="${cls} small busy" disabled>${busyLabel}</button>` : `<button class="${cls} small" data-do="${step}">${label}</button>`;
-let itermResult = null, lastChecks = "", lookDone = false;
+let itermResult = null, lastChecks = "";
 function installProgress(job) {
   if (job.step === "Downloading" && job.total) return `Downloading ${Math.round(100 * job.done / job.total)}%`;
   return (job.step || "Starting") + "…";
@@ -310,17 +310,14 @@ async function renderChecks() {
         a: it.running ? "" : button("iterm_open", "Open iTerm2", "Opening…", "ghost")});
       if (it.connected) {
         const r = itermResult;
-        let d = `Adds a Wake / Hibernate button to each tab's status bar (turning the status bar on if it's off) and opens the sidebar with the ${esc(PANEL_TITLE)} list.`;
+        let d = `Gives iTerm2 tabnap's look: dark colours, tabs in a bar on the left, the status bar with a Wake / Hibernate button, and the sidebar with the ${esc(PANEL_TITLE)} list and Notes. <b>Keep my look</b> only adds the button and the sidebar.`;
         if (r) {
-          const bar = r.enabled && r.enabled.length ? `Turned on the status bar in ${r.enabled.map(esc).join(", ")}, with the button.`
+          const bar = r.look ? "Applied tabnap's look." : r.enabled && r.enabled.length ? `Turned on the status bar in ${r.enabled.map(esc).join(", ")}, with the button.`
             : r.added.length ? `Added the button to ${r.added.map(esc).join(", ")}.` : "The button was already there.";
           d = bar + " " + (r.panel_error ? `<span class="note">${esc(r.panel_error)}.</span>` : "The sidebar is open.");
         }
-        rows.push({ok: !!r, t: "Set up iTerm2", d, a: r ? "" : button("iterm_setup", "Set up iTerm2", "Setting up…")});
-        rows.push({ok: lookDone || null, t: "Use tabnap's layout (optional)",
-          d: lookDone ? "Done: dark colours, tabs on the left, and the sidebar with the session list and Notes."
-             : "Dark colours in light and dark mode, the Minimal theme, tabs in a bar on the left (room for long session titles and groups), and the sidebar with the session list and Notes. Changes your iTerm2 look.",
-          a: lookDone ? "" : button("look", "Use this layout", "Applying…", "ghost")});
+        rows.push({ok: !!r, t: "Set up iTerm2", d, a: r ? "" :
+          button("iterm_setup_keep", "Keep my look", "Setting up…", "ghost") + button("iterm_setup", "Set up iTerm2", "Setting up…")});
       }
     }
   }

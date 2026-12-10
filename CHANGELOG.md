@@ -11,8 +11,14 @@
 - `tabnap doctor` and the setup window say why tabnap isn't connected to iTerm2 and what to do: iTerm2
   not running, its Python API off or needing a restart, macOS blocking it, or the permission question
   waiting for an answer.
-- Setup window: an optional **Use tabnap's layout** step: dark colours in light and dark mode, the Minimal
-  theme, tabs in a bar on the left, and the sidebar open on the session list and Notes.
+- **Set up iTerm2** gives iTerm2 tabnap's look by default: the maintainer's setup, captured in
+  `look.json` with `tabnap look export`: dark colours in light and dark mode, Monaco 16, the Minimal
+  theme, tabs in a bar on the left, a status bar with CPU, memory, network, git, folder and the
+  Wake/Hibernate button, and the sidebar with the session list and Notes. **Keep my look** (or
+  `tabnap setup iterm --keep-look`) only adds the button and the sidebar.
+- New defaults, matching the maintainer's setup: auto-hibernate on (after 40 idle minutes), the session
+  list called "Claude sessions" and showing your last prompt and reply, group suggestions on (asks before
+  filing), and crash snapshots in `~/.local/state/tabnap/snapshots`. Settings you already chose stay.
 - The Tabnap app is only rebuilt when the window itself changes, not on every update, so macOS doesn't ask
   about iTerm2 again after each one.
 ## 0.2.1 (2026-12-10)
