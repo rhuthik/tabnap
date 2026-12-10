@@ -39,6 +39,8 @@ class Look:
 class Terminal:
     kind = ""
     has_panel = False        # can host the web panel in its own UI
+    problem = ""             # why the last connect attempt failed, with what to do about it (doctor, setup page)
+    retry_in = 30            # seconds until the next connect attempt after one fails
 
     @property
     def prefix(self):

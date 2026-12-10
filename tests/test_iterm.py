@@ -47,10 +47,38 @@ class ITermTest(unittest.TestCase):
         t.conn = SimpleNamespace(websocket=old_ws)
         boom = RuntimeError("stop after close")
         with mock.patch.object(iterm_mod, "iterm_running", return_value=True), \
+                mock.patch.object(ITerm, "cookie_via_app", return_value=True), \
                 mock.patch.object(iterm2.Connection, "async_create", side_effect=boom):
             with self.assertRaises(RuntimeError):
                 asyncio.run(t.start(SimpleNamespace()))
         old_ws.close.assert_awaited_once()
+
+    def test_cookie_comes_from_the_app_and_waits_for_the_prompt(self):
+        import os
+        import tempfile
+        t = ITerm(Config())
+        d = tempfile.mkdtemp()
+        cookie = os.path.join(d, "iterm-cookie")
+        with mock.patch.object(iterm_mod, "COOKIE_FILE", cookie), mock.patch("os.path.isdir", return_value=True), \
+                mock.patch("subprocess.run") as run, mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("ITERM2_COOKIE", None)
+            self.assertFalse(t.cookie_via_app())          # asks the app, then waits
+            self.assertIn("iterm-cookie", run.call_args[0][0][-1])
+            self.assertIn("click OK", t.problem)
+            self.assertEqual(t.retry_in, 2)
+            with open(cookie, "w") as fh:
+                fh.write("error: -1743 Not authorized to send Apple events to iTerm2.")
+            self.assertFalse(t.cookie_via_app())
+            self.assertIn("Privacy & Security", t.problem)
+            with open(cookie, "w") as fh:
+                fh.write("abc def")
+            self.assertTrue(t.cookie_via_app())
+            self.assertEqual((os.environ["ITERM2_COOKIE"], os.environ["ITERM2_KEY"]), ("abc", "def"))
+            self.assertFalse(os.path.exists(cookie))      # single use
+
+    def test_explain_refused_connection(self):
+        t = ITerm(Config())
+        self.assertIn("⌘Q", t.explain(ConnectionRefusedError(61, "Connect call failed")))
 
 
     def test_set_group_creates_once_per_window_then_joins(self):

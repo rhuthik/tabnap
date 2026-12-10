@@ -384,9 +384,16 @@ def cmd_doctor():
         live = agent.inspect(pid, cfg)
         print(f"  {tty:<14} {agent.name:<6} pid {pid:<7} {live.status:<8} session {live.session_id or '-'}"
               f"{'' if live.confident else ' (guess)'}")
+    if sys.platform == "darwin":
+        from tabnap import macapp, wizard
+        print(f"iTerm2: {'installed' if wizard.iterm_installed() else 'not installed'}; Python API "
+              f"{'on' if wizard.iterm_api_enabled() else 'off (tabnap app setup turns it on)'}")
+        print(f"Tabnap app: {macapp.APP if os.path.isdir(macapp.APP) else 'not installed (tabnap app installs it)'}")
     try:
         st = api("/api/state", method="GET")
-        print(f"daemon: running; connected to: {', '.join(st.get('terminals') or []) or 'no terminal (see above)'}")
+        print(f"daemon: running; connected to: {', '.join(st.get('terminals') or []) or 'no terminal yet'}")
+        for kind, problem in (st.get("problems") or {}).items():
+            print(f"  {kind}: not connected. {problem}")
     except SystemExit as e:
         print(f"daemon: {e}")
 

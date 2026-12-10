@@ -127,5 +127,21 @@ class PageScripts(unittest.TestCase):
             self.assertEqual(out.returncode, 0, f"{page}: {out.stderr[-400:]}")
 
 
+class AppStaysPut(unittest.TestCase):
+    """The bundle isn't rebuilt (and re-signed, which would make macOS ask about iTerm2 again) unless the
+    window itself changed."""
+
+    def test_current_until_the_window_changes(self):
+        d = tempfile.mkdtemp()
+        with mock.patch.object(macapp, "FINGERPRINT_FILE", os.path.join(d, "fp")), \
+                mock.patch.object(macapp, "APP", d):
+            self.assertFalse(macapp.is_current())
+            with open(macapp.FINGERPRINT_FILE, "w") as fh:
+                fh.write(macapp.fingerprint())
+            self.assertTrue(macapp.is_current())
+            with mock.patch.object(macapp, "APP_VERSION", "999"):
+                self.assertFalse(macapp.is_current())
+
+
 if __name__ == "__main__":
     unittest.main()

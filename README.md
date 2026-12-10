@@ -37,6 +37,8 @@ This installs the `tabnap` command with [uv](https://docs.astral.sh/uv) (or pipx
 - **Features**: switch each one on or off.
 - **Walkthrough**: what tabnap does and how to use it. Reopen it any time from the window.
 
+The first time tabnap connects to iTerm2, macOS asks whether **Tabnap may control iTerm2**: click OK. Optionally, **Use tabnap's layout** gives iTerm2 dark colours, tabs on the left and the sidebar with the session list and Notes.
+
 Over SSH, on Linux, or with `TABNAP_CLI=1`, the same questions are asked in the terminal (`tabnap install`). Nothing is installed system-wide.
 
 The window is a small native app showing a page from the daemon. Its prebuilt binary ships in the package (source in [`macos/`](macos/)), and tabnap assembles and ad-hoc signs the app on your Mac, so Gatekeeper doesn't block it. Open it from Spotlight, or with `tabnap app`.

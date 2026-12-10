@@ -34,11 +34,27 @@ Start it, or run <code>tabnap start</code> in a terminal.</p>
 <button onclick="webkit.messageHandlers.tabnap.postMessage({action:'start'});this.textContent='Starting…'">Start tabnap</button></div>
 """
 
+// tabnap://iterm-cookie: ask iTerm2 for a Python API cookie on the daemon's behalf. macOS asks the user
+// once whether "Tabnap" may control iTerm2; a background service can't show that prompt, so asked from the
+// daemon the request just fails. Writes "<cookie> <key>" (or "error: ...") to <state>/iterm-cookie.
+func fetchITermCookie() {
+    var err: NSDictionary?
+    let script = NSAppleScript(source: "tell application \"iTerm2\" to request cookie and key for app named \"tabnap\"")
+    let out = script?.executeAndReturnError(&err).stringValue
+    let text = out ?? "error: \(err?[NSAppleScript.errorNumber] ?? "?") \(err?[NSAppleScript.errorMessage] ?? "unknown")"
+    let path = stateDir + "/iterm-cookie"
+    let tmp = path + ".tmp"
+    FileManager.default.createFile(atPath: tmp, contents: text.data(using: .utf8), attributes: [.posixPermissions: 0o600])
+    _ = try? FileManager.default.replaceItemAt(URL(fileURLWithPath: path), withItemAt: URL(fileURLWithPath: tmp))
+    if !FileManager.default.fileExists(atPath: path) { try? FileManager.default.moveItem(atPath: tmp, toPath: path) }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     var window: NSWindow!
     var web: WKWebView!
     var page = ""
     var retries = 0
+    var cookieOnly = false  // launched just to fetch a cookie: no window, quit after
 
     func applicationWillFinishLaunching(_ note: Notification) {
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(openURL(_:reply:)),
@@ -46,6 +62,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        if cookieOnly {
+            fetchITermCookie()
+            NSApp.terminate(nil)
+            return
+        }
         buildMenu()
         let config = WKWebViewConfiguration()
         config.userContentController.add(self, name: "tabnap")
@@ -80,6 +101,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     @objc func openURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         guard let s = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
               let url = URL(string: s) else { return }
+        if url.host == "iterm-cookie" {
+            if web == nil { cookieOnly = true } else { fetchITermCookie() }  // before launch finished: no window
+            return
+        }
         page = url.host == "home" ? "" : (url.host ?? "")
         if web != nil { load(); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     }

@@ -19,7 +19,7 @@ except ImportError:  # iterm2 package from before tab groups
     def supports_tab_groups(_connection):
         return False
 
-from tabnap.config import ICON_PATH
+from tabnap.config import ICON_PATH, STATE_DIR
 from tabnap.engine import log, strip_glyph
 from tabnap.terminals.base import PLACEHOLDER_TITLES, Pane, Terminal, is_shell
 
@@ -30,6 +30,18 @@ WORKING_GLYPH = "●"
 MARK_SECONDS = 1.0
 PURPLE = "#a89de0"
 PULSE_RGB = (196, 132, 40)
+
+
+COOKIE_FILE = os.path.join(STATE_DIR, "iterm-cookie")
+
+
+def cookie_problem(text):
+    if "-1743" in text or "Not authorized" in text or "not allowed" in text:
+        return ("macOS is blocking tabnap from controlling iTerm2. Turn it on in System Settings › Privacy & "
+                "Security › Automation › Tabnap (or python) › iTerm2, then wait a few seconds.")
+    if "-600" in text or "not running" in text:
+        return "iTerm2 isn't running. Open it and tabnap connects within a few seconds."
+    return f"iTerm2 refused the connection: {text.removeprefix('error:').strip()[:200]}"
 
 
 def iterm_running():
@@ -78,6 +90,8 @@ class ITerm(Terminal):
 
     async def start(self, engine):
         if not iterm_running():
+            self.problem = "iTerm2 isn't running. Open it and tabnap connects within a few seconds."
+            self.retry_in = 5
             return False  # don't let the API's AppleScript cookie request launch iTerm
         self.engine = engine
         if getattr(self, "conn", None):
@@ -92,7 +106,14 @@ class ITerm(Terminal):
             except Exception:  # pylint: disable=broad-except
                 pass
             self.conn = None
-        self.conn = await iterm2.Connection.async_create()
+        if not os.environ.get("ITERM2_COOKIE") and not self.cookie_via_app():
+            return False
+        try:
+            self.conn = await iterm2.Connection.async_create()
+        except Exception:
+            os.environ.pop("ITERM2_COOKIE", None)  # unused or rejected: ask for a fresh one next time
+            os.environ.pop("ITERM2_KEY", None)
+            raise
         self.app = await iterm2.async_get_app(self.conn)
         self.icon = self.cfg.iterm_icon if self.cfg.iterm_icon and os.path.exists(self.cfg.iterm_icon) else ICON_PATH
         write_icon(ICON_PATH)
@@ -111,6 +132,47 @@ class ITerm(Terminal):
         await iterm2.tool.async_register_web_view_tool(
             self.conn, self.cfg.panel_title, TOOL_ID, False, f"http://127.0.0.1:{engine.port}/panel?t={engine.token}")
         return True
+
+    def cookie_via_app(self):
+        """iTerm2 hands out API cookies over AppleScript, which macOS only allows after asking the user. A
+        background service can't show that question, so Tabnap.app asks (tabnap://iterm-cookie) and writes
+        the answer to COOKIE_FILE. True once ITERM2_COOKIE / ITERM2_KEY are set; without the app, True so the
+        iterm2 library asks by itself (which works where macOS already allows this process)."""
+        from tabnap import macapp
+        if not os.path.isdir(macapp.APP):
+            return True
+        try:
+            age = time.time() - os.path.getmtime(COOKIE_FILE)
+            with open(COOKIE_FILE) as fh:
+                text = fh.read().strip()
+            os.remove(COOKIE_FILE)
+        except OSError:
+            text, age = "", 0
+        if text.startswith("error:"):
+            self.problem = cookie_problem(text)
+            self.asked_app = 0
+            return False
+        if text and age < 120 and " " in text:
+            os.environ["ITERM2_COOKIE"], os.environ["ITERM2_KEY"] = text.split(" ", 1)
+            return True
+        if time.time() - getattr(self, "asked_app", 0) > 60:
+            self.asked_app = time.time()
+            subprocess.run(["open", "-g", f"{macapp.SCHEME}://iterm-cookie"], capture_output=True)
+        self.problem = "Waiting for macOS: if it asks whether Tabnap may control iTerm2, click OK."
+        self.retry_in = 2
+        return False
+
+    def explain(self, e):
+        """What a failed connect means and what to do about it."""
+        text = f"{type(e).__name__}: {e}"
+        if isinstance(e, (ConnectionRefusedError, FileNotFoundError)) or "Connect call failed" in text:
+            return ("iTerm2 isn't accepting API connections. Turn its Python API on (tabnap app setup), then quit "
+                    "iTerm2 with ⌘Q and open it again.")
+        if isinstance(e, asyncio.TimeoutError):
+            return "iTerm2 didn't answer in time. It may be showing a dialog: look at its windows."
+        if "AuthenticationException" in text:
+            return cookie_problem(str(e))
+        return ""
 
     async def on_config(self, cfg, changed_keys):
         if "panel_title" in changed_keys:  # same tool id, new name in View > Toolbelt
@@ -515,11 +577,33 @@ async def install_status_bar_button(connection, remove=False, enable_default=Fal
     return result
 
 
-async def show_panel(connection, title):
+# "tabnap's layout": the iTerm2 setup tabnap is designed around. Global preferences: Minimal theme, tabs in a
+# bar on the left (room for long session titles, and groups read as folders).
+LOOK_PREFS = {"TabStyleWithAutomaticOption": 5, "TabViewType": 2, "LeftTabBarWidth": 260}
+LOOK_PRESET = "Dark Background"
+
+
+async def dark_colors(connection, profile):
+    """One dark colour set for `profile`, in light and dark mode alike."""
+    preset = await iterm2.ColorPreset.async_get(connection, LOOK_PRESET)
+    await profile.async_set_use_separate_colors_for_light_and_dark_mode(False)
+    await profile.async_set_color_preset(preset)
+
+
+async def apply_look(connection, title):
+    """tabnap's layout: LOOK_PREFS, dark colours in the default profile, and the Toolbelt open on the session
+    list and Notes."""
+    for key, value in LOOK_PREFS.items():
+        await iterm2.async_set_preference(connection, key, value)
+    await dark_colors(connection, await iterm2.Profile.async_get_default(connection))
+    await show_panel(connection, title, extra=("Notes",))
+
+
+async def show_panel(connection, title, extra=()):
     """Open the Toolbelt (View > Toolbelt > Show Toolbelt) with tabnap's panel ticked, in the front window.
     Returns whether anything had to change."""
     changed = False
-    for ident in ("Show Toolbelt", f"Toolbelt.{title}"):
+    for ident in ("Show Toolbelt", f"Toolbelt.{title}", *(f"Toolbelt.{t}" for t in extra)):
         state = await iterm2.MainMenu.async_get_menu_item_state(connection, ident)
         if not state.checked:
             await iterm2.MainMenu.async_select_menu_item(connection, ident)

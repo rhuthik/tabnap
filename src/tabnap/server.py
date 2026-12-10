@@ -74,6 +74,8 @@ def make_handler(engine, loop, token):
                     from tabnap import onboard
                     return self.reply(200, {**onboard.checks([t.kind for t in engine.terminals if t.up]),
                                             "onboarded": engine.state.get("onboarded", ""),
+                                            "problems": {t.kind: t.problem for t in engine.terminals
+                                                         if not t.up and t.problem},
                                             "terminals": engine.cfg.terminals, "panel_title": engine.cfg.panel_title})
                 if url.path == "/api/update" and self.command == "GET":
                     return self.reply(200, engine.update_info())
@@ -163,6 +165,8 @@ def make_handler(engine, loop, token):
                 onboard.open_iterm()
             elif step in ("iterm_setup", "statusbar"):
                 return {"ok": True, **self.run(engine.setup_iterm())}
+            elif step == "look":
+                return {"ok": True, **self.run(engine.apply_iterm_look())}
             elif step == "tmux":
                 return {"ok": True, "conf": onboard.setup_tmux()}
             elif step == "restart":

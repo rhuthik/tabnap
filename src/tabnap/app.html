@@ -266,13 +266,13 @@ document.addEventListener("click", e => { const g = e.target.closest("[data-go]"
 let pending = "";  // the setup step whose request is in flight (polling re-renders the buttons meanwhile)
 async function act(btn, step) {
   pending = step; await renderChecks();
-  try { const r = await post("/api/setup", {do: step}); if (step === "iterm_setup") itermResult = r; }
+  try { const r = await post("/api/setup", {do: step}); if (step === "iterm_setup") itermResult = r; if (step === "look") lookDone = true; }
   catch (e) { $("footNote").textContent = e.message; }
   finally { pending = ""; await renderChecks(); }
 }
 const button = (step, label, busyLabel, cls = "btn") => pending === step
   ? `<button class="${cls} small busy" disabled>${busyLabel}</button>` : `<button class="${cls} small" data-do="${step}">${label}</button>`;
-let itermResult = null, lastChecks = "";
+let itermResult = null, lastChecks = "", lookDone = false;
 function installProgress(job) {
   if (job.step === "Downloading" && job.total) return `Downloading ${Math.round(100 * job.done / job.total)}%`;
   return (job.step || "Starting") + "…";
@@ -304,7 +304,9 @@ async function renderChecks() {
       if (it.api) rows.push({ok: it.connected, warn: !it.connected, t: "Connected to iTerm2",
         d: it.connected ? "tabnap sees your iTerm2 tabs." : !it.running ? "Open iTerm2 and tabnap connects within a few seconds."
            : !it.package ? 'The iTerm2 support package is missing. Run <code>uv tool install --force "tabnap[iterm] @ git+https://github.com/rhuthik/tabnap"</code>.'
-           : !setup.terminals.includes("iterm") ? "iTerm2 is switched off in Features." : 'Waiting… If macOS asks whether tabnap may control iTerm2, click OK.',
+           : !setup.terminals.includes("iterm") ? "iTerm2 is switched off in Features."
+           : (s.problems && s.problems.iterm) ? `<span class="note">${esc(s.problems.iterm)}</span>`
+           : 'Connecting… If macOS asks whether Tabnap may control iTerm2, click OK.',
         a: it.running ? "" : button("iterm_open", "Open iTerm2", "Opening…", "ghost")});
       if (it.connected) {
         const r = itermResult;
@@ -315,6 +317,10 @@ async function renderChecks() {
           d = bar + " " + (r.panel_error ? `<span class="note">${esc(r.panel_error)}.</span>` : "The sidebar is open.");
         }
         rows.push({ok: !!r, t: "Set up iTerm2", d, a: r ? "" : button("iterm_setup", "Set up iTerm2", "Setting up…")});
+        rows.push({ok: lookDone || null, t: "Use tabnap's layout (optional)",
+          d: lookDone ? "Done: dark colours, tabs on the left, and the sidebar with the session list and Notes."
+             : "Dark colours in light and dark mode, the Minimal theme, tabs in a bar on the left (room for long session titles and groups), and the sidebar with the session list and Notes. Changes your iTerm2 look.",
+          a: lookDone ? "" : button("look", "Use this layout", "Applying…", "ghost")});
       }
     }
   }

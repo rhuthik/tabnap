@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.2.2 (2026-12-10)
+
+- iTerm2 connects on a fresh Mac. iTerm2 only gives out API access after macOS asks the user whether the
+  asking program may control it, and macOS can't show that question for a background service, so the
+  request just failed. The Tabnap app now asks ("Tabnap wants to control iTerm2", once) and hands the
+  answer to the service.
+- `tabnap doctor` and the setup window say why tabnap isn't connected to iTerm2 and what to do: iTerm2
+  not running, its Python API off or needing a restart, macOS blocking it, or the permission question
+  waiting for an answer.
+- Setup window: an optional **Use tabnap's layout** step: dark colours in light and dark mode, the Minimal
+  theme, tabs in a bar on the left, and the sidebar open on the session list and Notes.
+- The Tabnap app is only rebuilt when the window itself changes, not on every update, so macOS doesn't ask
+  about iTerm2 again after each one.
 ## 0.2.1 (2026-12-10)
 
 - Setup window: **Install iTerm2** downloads it from iterm2.com and shows progress on the button

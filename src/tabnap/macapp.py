@@ -11,14 +11,14 @@ import webbrowser
 from importlib import resources
 from xml.sax.saxutils import escape
 
-from tabnap import __version__
-from tabnap.config import HOME
+from tabnap.config import HOME, STATE_DIR
 
 APP = os.path.join(HOME, "Applications", "Tabnap.app")
 BUNDLE_ID = "io.github.tabnap.app"
 SCHEME = "tabnap"
 LSREGISTER = ("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/"
               "Support/lsregister")
+FINGERPRINT_FILE = os.path.join(STATE_DIR, "app-fingerprint")
 PAGES = ("onboard", "setup", "features", "tour", "update", "sessions")
 
 
@@ -36,6 +36,7 @@ def info_plist(version, cli):
   <key>CFBundleVersion</key><string>{escape(version)}</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSAppleEventsUsageDescription</key><string>tabnap connects to iTerm2's Python API to put idle agent tabs to sleep and wake them.</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
   <key>CFBundleURLTypes</key><array><dict>
     <key>CFBundleURLName</key><string>{BUNDLE_ID}</string>
@@ -54,20 +55,46 @@ def available():
     return sys.platform == "darwin" and bundled("Tabnap").is_file()
 
 
-def installed_version():
+# The bundle only changes when the window itself does (its binary, icon or Info.plist), not with every tabnap
+# release: macOS ties the "Tabnap may control iTerm2" approval to the bundle's exact signature, so rebuilding
+# it on each update would ask again every time. Bump APP_VERSION when macos/ changes.
+APP_VERSION = "2"
+
+
+def cli_path():
+    """Where the app finds `tabnap` (to start the service). The installer's spot first, so the path doesn't
+    depend on which environment happens to build the app."""
+    default = os.path.join(HOME, ".local/bin/tabnap")
+    return default if os.path.exists(default) else (shutil.which("tabnap") or default)
+
+
+def wanted_plist():
+    return info_plist(APP_VERSION, cli_path())
+
+
+def fingerprint():
+    """Hash of everything install() puts in the bundle. Signing rewrites the binary in place, so the
+    installed files can't be compared byte for byte; this is kept next to the state instead."""
+    import hashlib
+    h = hashlib.sha256(wanted_plist().encode())
+    for name in ("Tabnap", "AppIcon.icns"):
+        if bundled(name).is_file():
+            h.update(bundled(name).read_bytes())
+    return h.hexdigest()
+
+
+def is_current():
     try:
-        import plistlib
-        with open(os.path.join(APP, "Contents", "Info.plist"), "rb") as fh:
-            return plistlib.load(fh).get("CFBundleShortVersionString", "")
-    except (OSError, ValueError):
-        return ""
+        with open(FINGERPRINT_FILE) as fh:
+            return os.path.isdir(APP) and fh.read().strip() == fingerprint()
+    except OSError:
+        return False
 
 
 def install():
     """(Re)build ~/Applications/Tabnap.app from the bundled binary. Returns its path."""
     if not available():
         raise RuntimeError("the Tabnap window is macOS only (and this build doesn't include it)")
-    cli = shutil.which("tabnap") or os.path.join(HOME, ".local/bin/tabnap")
     os.makedirs(os.path.dirname(APP), exist_ok=True)
     tmp = tempfile.mkdtemp(prefix=".Tabnap-", dir=os.path.dirname(APP))
     try:
@@ -83,7 +110,7 @@ def install():
                     open(os.path.join(app, "Contents", "Resources", "AppIcon.icns"), "wb") as dst:
                 shutil.copyfileobj(src, dst)
         with open(os.path.join(app, "Contents", "Info.plist"), "w") as fh:
-            fh.write(info_plist(__version__, cli))
+            fh.write(wanted_plist())
         with open(os.path.join(app, "Contents", "PkgInfo"), "w") as fh:
             fh.write("APPL????")
         # Ad-hoc signature over the whole bundle (binary + Info.plist): Apple silicon won't run unsigned code.
@@ -94,13 +121,16 @@ def install():
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     subprocess.run([LSREGISTER, "-f", APP], capture_output=True)  # so tabnap:// links find it right away
+    os.makedirs(os.path.dirname(FINGERPRINT_FILE), exist_ok=True)
+    with open(FINGERPRINT_FILE, "w") as fh:
+        fh.write(fingerprint())
     return APP
 
 
 def ensure_current():
-    """Rebuild the app when it's from an older tabnap (after an update). Quiet; never raises."""
+    """Rebuild the app when the window itself changed (after an update). Quiet; never raises."""
     try:
-        if available() and os.path.isdir(APP) and installed_version() != __version__:
+        if available() and os.path.isdir(APP) and not is_current():
             install()
             return True
     except Exception:  # pylint: disable=broad-except

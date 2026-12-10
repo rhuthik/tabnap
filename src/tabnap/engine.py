@@ -188,18 +188,23 @@ class Engine:
         for term in self.terminals:
             if term.up or self.retry_at.get(term, 0) > now:
                 continue
+            term.retry_in = 30
             try:
                 # A terminal that is still starting up can accept the socket and never answer; without a
                 # timeout that stalls every tick (and so every reconnect) for good.
                 term.up = await asyncio.wait_for(term.start(self), timeout=CONNECT_TIMEOUT)
             except Exception as e:  # pylint: disable=broad-except
-                log(f"{term.kind}: can't connect ({type(e).__name__}: {e})")
+                problem = term.explain(e) if hasattr(term, "explain") else ""
+                if problem != term.problem:
+                    log(f"{term.kind}: can't connect ({type(e).__name__}: {e})")
+                term.problem = problem or f"{type(e).__name__}: {e}"
                 term.up = False
             if term.up:
                 log(f"{term.kind}: connected")
+                term.problem = ""
                 asyncio.ensure_future(self.guard(term, term.run(self)))
             else:
-                self.retry_at[term] = now + 30
+                self.retry_at[term] = now + term.retry_in
 
     async def guard(self, term, coro):
         try:
@@ -1074,6 +1079,15 @@ class Engine:
             result["panel_error"] = f"Open it from View › Toolbelt › {self.cfg.panel_title}"
         return result
 
+    async def apply_iterm_look(self):
+        from tabnap.terminals.iterm import apply_look
+        term = next((t for t in self.terminals if t.kind == "iterm" and t.up), None)
+        if not term:
+            raise ActionError("tabnap isn't connected to iTerm2 yet")
+        await apply_look(term.conn, self.cfg.panel_title)
+        log("applied tabnap's iTerm2 layout")
+        return {}
+
     async def run_updates(self):
         from tabnap import updates
         await asyncio.sleep(30)
@@ -1177,6 +1191,7 @@ class Engine:
             "in_use_mb": sum(r["mem_mb"] for r in awake),
             "freed_mb": sum(r.get("freed_mb") or 0 for r in rows if r["state"] == "hibernated"),
             "terminals": [t.kind for t in self.terminals if t.up], "title": self.cfg.panel_title,
+            "problems": {t.kind: t.problem for t in self.terminals if not t.up and t.problem},
             "groups": [n for n in names if any(r.get("group") == n for r in rows)], "asks": self.asks,
             "version": __version__, "update": self.newer_release(),
             "just_updated": self.state.get("just_updated"),
