@@ -76,9 +76,11 @@ def install_command(tag, method):
         raise ValueError(f"not a release tag: {tag!r}")
     from tabnap.groups import find_binary
     extra = "[iterm]" if sys.platform == "darwin" else ""
-    spec = f"tabnap{extra} @ git+https://github.com/{REPO}@{tag}"
+    # The tag's source archive, not git+https: a Mac without the developer tools has no git (its stand-in
+    # pops an "install the command line tools" dialog and the install sits there).
+    spec = f"tabnap{extra} @ https://github.com/{REPO}/archive/refs/tags/{tag}.tar.gz"
     if method == "uv" and find_binary("uv"):
-        return [find_binary("uv"), "tool", "install", "--force", "--python", ">=3.11", spec]
+        return [find_binary("uv"), "tool", "install", "--force", "--python", "3.12", spec]
     if method == "pipx" and find_binary("pipx"):
         return [find_binary("pipx"), "install", "--force", spec]
     return None

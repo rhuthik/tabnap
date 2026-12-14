@@ -77,9 +77,34 @@ def remove_tmux():
         print(f"Removed the tabnap line from {conf}.")
 
 
+def iterm_app():
+    if sys.platform != "darwin":
+        return ""
+    return next((p for p in ("/Applications/iTerm.app", os.path.join(HOME, "Applications/iTerm.app"))
+                 if os.path.isdir(p)), "")
+
+
 def iterm_installed():
-    return sys.platform == "darwin" and (os.path.isdir("/Applications/iTerm.app") or
-                                         os.path.isdir(os.path.join(HOME, "Applications/iTerm.app")))
+    return bool(iterm_app())
+
+
+def iterm_version():
+    """(3, 7, 10) for iTerm2 3.7.10; () when it isn't installed or the version doesn't parse."""
+    import plistlib
+    try:
+        with open(os.path.join(iterm_app(), "Contents", "Info.plist"), "rb") as fh:
+            text = plistlib.load(fh).get("CFBundleShortVersionString", "")
+        return tuple(int(p) for p in text.split(".")[:3])
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        return ()
+
+
+def iterm_claude_integration():
+    """iTerm2's own Claude Code integration (3.7.10+: iTerm2 > Install Claude Code Integration): hooks that
+    report each session's working / waiting / idle state to iTerm2, which tabnap reads."""
+    out = subprocess.run(["defaults", "read", "com.googlecode.iterm2", "NoSyncClaudeCodeHooksInstalled"],
+                         capture_output=True, text=True).stdout.strip()
+    return out == "1"
 
 
 def iterm_api_enabled():

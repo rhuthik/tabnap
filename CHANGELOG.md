@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 0.2.4 (2026-12-14)
+
+- Works with iTerm2 3.7.10. tabnap reconnects after iTerm2 restarts (an update, say). Before, it kept
+  retrying over the old connection and stayed disconnected until it was restarted, so tabs lost their
+  names in the meantime.
+- Uses iTerm2's own Claude Code integration instead of doing the same thing twice. Where iTerm2 shows a
+  tab's working / waiting / idle dot, tabnap no longer adds ● to the title. On iTerm2 3.7.10, which marks a
+  collapsed group when a tab in it needs you, tabnap no longer blinks the group; tabs that need you still
+  blink. After a reboot, tabs whose agent was killed still come back hibernated, but tabnap leaves the
+  prompt empty when iTerm2 shows its own Resume banner (both would type a command); Wake still works.
+- **Set up iTerm2** gives the full look: tabs show the folder and the agent's status under the title
+  (iTerm2's rich tab content), and a narrower tab bar. It then opens iTerm2's setup for its Claude Code
+  integration if that isn't installed; the setup window has a row for it too.
+- The installer needs no git (a Mac without the developer tools has none, and its stand-in opens an
+  "install the command line tools" dialog that looked like a hang): tabnap comes as a source archive.
+  Updates use the release's archive too. The installer shows numbered steps with what each is doing,
+  and waiting for tabnap to start shows a seconds counter.
+
 ## 0.2.3 (2026-12-10)
 
 - Running the installer again while tabnap is running no longer leaves tabnap stopped. macOS was still

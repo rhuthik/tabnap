@@ -56,7 +56,7 @@ class HowInstalled(unittest.TestCase):
         with mock.patch("tabnap.groups.find_binary", return_value="/bin/uv"):
             argv = updates.install_command("v0.3.0", "uv")
         self.assertEqual(argv[:3], ["/bin/uv", "tool", "install"])
-        self.assertTrue(argv[-1].endswith("git+https://github.com/rhuthik/tabnap@v0.3.0"))
+        self.assertTrue(argv[-1].endswith("https://github.com/rhuthik/tabnap/archive/refs/tags/v0.3.0.tar.gz"))
         self.assertIsNone(updates.install_command("v0.3.0", "local"))
         with self.assertRaises(ValueError):
             updates.install_command("main", "uv")

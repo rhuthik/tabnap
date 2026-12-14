@@ -206,7 +206,7 @@
  },
  "prefs": {
   "HideTab": true,
-  "LeftTabBarWidth": 293.0,
+  "LeftTabBarWidth": 235.0,
   "StatusBarPosition": 1,
   "TabStyleWithAutomaticOption": 5,
   "TabViewType": 2
@@ -222,6 +222,7 @@
   "Non Ascii Font": "Monaco 12",
   "Non-ASCII Anti Aliased": 1,
   "Normal Font": "Monaco 16",
+  "Show Rich Tab Content": 1,
   "Show Status Bar": 1,
   "Status Bar Layout": {
    "advanced configuration": {
@@ -552,6 +553,8 @@
     }
    ]
   },
+  "Tab Content Lines": {},
+  "Tab Content Maximum Lines": 0,
   "Thin Strokes": 4,
   "Transparency": 0,
   "Use Bold Font": 1,

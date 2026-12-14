@@ -85,6 +85,8 @@ class ITerm(Terminal):
         # shortcut: iTerm2 reports group colors in Display P3, so a color we set never reads back equal;
         # we color each group once per run instead of comparing — revisit if iTerm2 returns sRGB.
         self.colored = set() # tab group ids whose color tabnap has set
+        self.native = set()  # session ids iTerm2's Claude Code integration reports a status for
+        self.native_group_attention = False  # iTerm2 marks collapsed groups that need you (3.7.10+)
 
     # --- connection ---
 
@@ -114,7 +116,13 @@ class ITerm(Terminal):
             os.environ.pop("ITERM2_COOKIE", None)  # unused or rejected: ask for a fresh one next time
             os.environ.pop("ITERM2_KEY", None)
             raise
+        # The library caches the App singleton with the connection that built it and only drops it from
+        # run_until_complete's disconnect callbacks, which async_create never runs. After iTerm2 restarts,
+        # the cached App would refresh over the dead socket and every reconnect fails with ConnectionClosed.
+        iterm2.app.invalidate_app()
         self.app = await iterm2.async_get_app(self.conn)
+        from tabnap.wizard import iterm_version
+        self.native_group_attention = iterm_version() >= (3, 7, 10)
         self.icon = self.cfg.iterm_icon if self.cfg.iterm_icon and os.path.exists(self.cfg.iterm_icon) else ICON_PATH
         install_icon(ICON_PATH)
         await self.adopt_existing_decorations()
@@ -253,6 +261,10 @@ class ITerm(Terminal):
             await self.set_status(s, "", "")
             self.applied.get(s.session_id, {}).pop("status", None)
             return {}
+        if st.get("status") in ("working", "waiting", "idle"):
+            self.native.add(s.session_id)
+        else:
+            self.native.discard(s.session_id)
         return st
 
     # --- writing ---
@@ -394,7 +406,13 @@ class ITerm(Terminal):
     def find_group(self, group_id):
         return next((g for w in self.app.terminal_windows for g in w.tab_groups if g.group_id == group_id), None)
 
+    def offers_resume(self, agent):
+        from tabnap.wizard import iterm_claude_integration
+        return agent == "claude" and self.native_group_attention and iterm_claude_integration()
+
     async def pulse_group(self, group_id, name, on):
+        if on and self.native_group_attention:
+            return  # iTerm2 shows its own attention icon on the collapsed group
         group = self.find_group(group_id) if self.groups_supported() else None
         if group:
             await group.async_set_color(iterm2.Color(*PULSE_RGB) if on else iterm2.Color.from_hex(self.group_color(name)))
@@ -480,8 +498,8 @@ class ITerm(Terminal):
         redraw the whole tab bar, which an animated spinner did ~3 times a second per working tab."""
         while self.up:
             for sid, look in list(self.looks.items()):
-                if look.state != "working" or not self.cfg.title_spinner:
-                    continue
+                if look.state != "working" or not self.cfg.title_spinner or sid in self.native:
+                    continue  # with iTerm2's Claude Code integration the tab already shows a working dot
                 s = self.app.get_session_by_id(sid)
                 if not s:
                     continue
@@ -587,7 +605,11 @@ LOOK_PREFS = ["TabStyleWithAutomaticOption", "TabViewType", "LeftTabBarWidth", "
 LOOK_PROFILE = ["Normal Font", "Non Ascii Font", "Use Non-ASCII Font", "Horizontal Spacing", "Vertical Spacing",
                 "Use Bold Font", "Use Italic Font", "Thin Strokes", "ASCII Anti Aliased", "Non-ASCII Anti Aliased",
                 "Transparency", "Blur", "Blur Radius", "Cursor Type", "Blinking Cursor", "Minimum Contrast",
-                "Show Status Bar", "Status Bar Layout"]
+                "Show Status Bar", "Status Bar Layout",
+                # 3.7.10: tabs show lines under the title (directory, job, the agent's status).
+                "Show Rich Tab Content", "Tab Content Lines", "Tab Content Maximum Lines"]
+# Profile settings that only reach windows created after the change.
+NEW_WINDOW_PROFILE = ["Show Rich Tab Content", "Tab Content Lines", "Tab Content Maximum Lines"]
 TOOLS = ["Notes", "Profiles", "Jobs", "Command History", "Recent Directories", "Captured Output",
          "Paste History", "Actions", "Snippets", "Named Marks"]
 
@@ -649,6 +671,7 @@ async def apply_look(connection, title, look=None):
     result = {"new_window": False, "errors": []}
     prefs = {**look["prefs"], **LOOK_OVERRIDES}
     before = read_prefs()
+    profile_before = {}
     try:
         for key, value in prefs.items():
             await iterm2.async_set_preference(connection, key, value)
@@ -656,13 +679,15 @@ async def apply_look(connection, title, look=None):
         result["errors"].append(f"preferences: {e}")
     try:
         profile = await iterm2.Profile.async_get_default(connection)
+        profile_before = profile.all_properties
         await profile.async_set_use_separate_colors_for_light_and_dark_mode(False)
         for key, value in {**look["colors"], **look["profile"]}.items():
             await profile._async_simple_set(key, value)  # pylint: disable=protected-access
     except Exception as e:  # pylint: disable=broad-except
         result["errors"].append(f"colours and font: {e}")
     # Open windows keep their tab bar where it was until iTerm2 restarts; a new window has the new one.
-    if any(before.get(k) != prefs[k] for k in ("TabViewType", "TabStyleWithAutomaticOption") if k in prefs):
+    if any(before.get(k) != prefs[k] for k in ("TabViewType", "TabStyleWithAutomaticOption") if k in prefs) or \
+            any(profile_before.get(k) != look["profile"][k] for k in NEW_WINDOW_PROFILE if k in look["profile"]):
         try:
             await iterm2.Window.async_create(connection)
             result["new_window"] = True
@@ -673,6 +698,25 @@ async def apply_look(connection, title, look=None):
     except Exception as e:  # pylint: disable=broad-except
         result["errors"].append(f"sidebar: {e}")
     return result
+
+
+CLAUDE_INTEGRATION_MENU = "Install Claude Code Integration"
+
+
+async def open_claude_integration(connection):
+    """Open iTerm2's own setup for its Claude Code integration (iTerm2 > Install Claude Code Integration):
+    it asks a few questions, then installs the hooks that show each session as working / waiting / idle.
+    Returns False when this iTerm2 doesn't have it (older than 3.7)."""
+    try:
+        state = await iterm2.MainMenu.async_get_menu_item_state(connection, CLAUDE_INTEGRATION_MENU)
+    except Exception:  # pylint: disable=broad-except
+        return False
+    app = await iterm2.async_get_app(connection)
+    await app.async_activate(raise_all_windows=False, ignoring_other_apps=True)
+    if not state.enabled:
+        await asyncio.sleep(0.5)
+    await iterm2.MainMenu.async_select_menu_item(connection, CLAUDE_INTEGRATION_MENU)
+    return True
 
 
 async def show_panel(connection, title, extra=()):

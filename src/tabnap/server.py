@@ -165,6 +165,8 @@ def make_handler(engine, loop, token):
                 onboard.open_iterm()
             elif step in ("iterm_setup", "iterm_setup_keep", "statusbar"):
                 return {"ok": True, **self.run(engine.setup_iterm(keep_look=step != "iterm_setup"))}
+            elif step == "iterm_claude":
+                return {"ok": True, "opened": self.run(engine.open_claude_integration())}
             elif step == "tmux":
                 return {"ok": True, "conf": onboard.setup_tmux()}
             elif step == "restart":

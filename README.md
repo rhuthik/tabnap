@@ -37,7 +37,7 @@ This installs the `tabnap` command with [uv](https://docs.astral.sh/uv) (or pipx
 - **Features**: switch each one on or off.
 - **Walkthrough**: what tabnap does and how to use it. Reopen it any time from the window.
 
-The first time tabnap connects to iTerm2, macOS asks whether **Tabnap may control iTerm2**: click OK. **Set up iTerm2** then gives iTerm2 tabnap's look (dark colours, tabs on the left, a status bar with the Wake/Hibernate button, the sidebar with the session list and Notes); **Keep my look** only adds the button and the sidebar. Maintainers change the look by setting up their own iTerm2 and running `tabnap look export`.
+The first time tabnap connects to iTerm2, macOS asks whether **Tabnap may control iTerm2**: click OK. **Set up iTerm2** then gives iTerm2 tabnap's look (dark colours, tabs on the left with the folder and status under each, a status bar with the Wake/Hibernate button, the sidebar with the session list and Notes); **Keep my look** only adds the button and the sidebar. It then opens iTerm2's own setup for its Claude Code integration (iTerm2 3.7.10+), which shows each Claude tab as working, waiting or idle; tabnap reads that status and leaves the working dot and group attention marks to iTerm2. Maintainers change the look by setting up their own iTerm2 and running `tabnap look export`.
 
 Over SSH, on Linux, or with `TABNAP_CLI=1`, the same questions are asked in the terminal (`tabnap install`). Nothing is installed system-wide.
 
@@ -46,7 +46,7 @@ The window is a small native app showing a page from the daemon. Its prebuilt bi
 <details><summary>Manual install</summary>
 
 ```sh
-uv tool install "tabnap[iterm] @ git+https://github.com/rhuthik/tabnap"   # or: pipx install ...
+uv tool install "tabnap[iterm] @ https://github.com/rhuthik/tabnap/archive/refs/heads/main.tar.gz"   # or: pipx install ...
 tabnap install          # interactive; `tabnap install --yes` takes the defaults
 ```
 

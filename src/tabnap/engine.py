@@ -601,7 +601,9 @@ class Engine:
                 "title": rec["title"], "hibernated_at": rec["seen_at"], "freed_mb": 0, "reason": "reboot"}
             log(f"{rec['agent']} {rec['session_id']} ('{rec['title']}') was running when the machine went down; "
                 f"tab is now hibernated with its resume command")
-            if await pane.term.shell_ready(pane):
+            # iTerm2's Claude Code integration shows its own Resume banner here; a pre-typed command would end up
+            # in front of the one it types. Wake still works: it clears the line first.
+            if not pane.term.offers_resume(rec["agent"]) and await pane.term.shell_ready(pane):
                 await pane.term.send(pane, f"\x15cd {cd_arg(self.state['tabs'][pane.key]['cwd'])} && {rec['command']}")
         save_state(self.state)
 
@@ -1088,7 +1090,24 @@ class Engine:
         except Exception as e:  # pylint: disable=broad-except
             log(f"couldn't open the Toolbelt: {type(e).__name__}: {e}")
             result["panel_error"] = f"Open it from View › Toolbelt › {self.cfg.panel_title}"
+        # Last, since it opens iTerm2's own setup window: the hooks that show working / waiting / idle per tab.
+        from tabnap.groups import find_binary
+        from tabnap.wizard import iterm_claude_integration
+        if find_binary("claude") and not iterm_claude_integration():
+            result["claude_integration"] = await self.open_claude_integration()
         return result
+
+    async def open_claude_integration(self):
+        """Open iTerm2's setup for its Claude Code integration. False when this iTerm2 is too old for it."""
+        from tabnap.terminals.iterm import open_claude_integration
+        term = next((t for t in self.terminals if t.kind == "iterm" and t.up), None)
+        if not term:
+            raise ActionError("tabnap isn't connected to iTerm2 yet")
+        try:
+            return await open_claude_integration(term.conn)
+        except Exception as e:  # pylint: disable=broad-except
+            log(f"couldn't open iTerm2's Claude Code integration setup: {type(e).__name__}: {e}")
+            return False
 
     async def run_updates(self):
         from tabnap import updates

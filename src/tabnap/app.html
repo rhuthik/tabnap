@@ -266,13 +266,13 @@ document.addEventListener("click", e => { const g = e.target.closest("[data-go]"
 let pending = "";  // the setup step whose request is in flight (polling re-renders the buttons meanwhile)
 async function act(btn, step) {
   pending = step; await renderChecks();
-  try { const r = await post("/api/setup", {do: step}); if (step.startsWith("iterm_setup")) itermResult = r; }
+  try { const r = await post("/api/setup", {do: step}); if (step.startsWith("iterm_setup")) itermResult = r; if (step === "iterm_claude") claudeOpened = r.opened; }
   catch (e) { $("footNote").textContent = e.message; }
   finally { pending = ""; await renderChecks(); }
 }
 const button = (step, label, busyLabel, cls = "btn") => pending === step
   ? `<button class="${cls} small busy" disabled>${busyLabel}</button>` : `<button class="${cls} small" data-do="${step}">${label}</button>`;
-let itermResult = null, lastChecks = "";
+let itermResult = null, claudeOpened = false, lastChecks = "";
 function installProgress(job) {
   if (job.step === "Downloading" && job.total) return `Downloading ${Math.round(100 * job.done / job.total)}%`;
   return (job.step || "Starting") + "…";
@@ -303,14 +303,14 @@ async function renderChecks() {
         a: it.api ? "" : button("iterm_api", "Turn on", "Turning on…")});
       if (it.api) rows.push({ok: it.connected, warn: !it.connected, t: "Connected to iTerm2",
         d: it.connected ? "tabnap sees your iTerm2 tabs." : !it.running ? "Open iTerm2 and tabnap connects within a few seconds."
-           : !it.package ? 'The iTerm2 support package is missing. Run <code>uv tool install --force "tabnap[iterm] @ git+https://github.com/rhuthik/tabnap"</code>.'
+           : !it.package ? 'The iTerm2 support package is missing. Run <code>uv tool install --force "tabnap[iterm] @ https://github.com/rhuthik/tabnap/archive/refs/heads/main.tar.gz"</code>.'
            : !setup.terminals.includes("iterm") ? "iTerm2 is switched off in Features."
            : (s.problems && s.problems.iterm) ? `<span class="note">${esc(s.problems.iterm)}</span>`
            : 'Connecting… If macOS asks whether Tabnap may control iTerm2, click OK.',
         a: it.running ? "" : button("iterm_open", "Open iTerm2", "Opening…", "ghost")});
       if (it.connected) {
         const r = itermResult;
-        let d = `Gives iTerm2 tabnap's look: dark colours, tabs in a bar on the left, the status bar with a Wake / Hibernate button, and the sidebar with the ${esc(PANEL_TITLE)} list and Notes. <b>Keep my look</b> only adds the button and the sidebar.`;
+        let d = `Gives iTerm2 tabnap's look: dark colours, tabs in a bar on the left with the folder and status under each, the status bar with a Wake / Hibernate button, and the sidebar with the ${esc(PANEL_TITLE)} list and Notes. <b>Keep my look</b> only adds the button and the sidebar.`;
         if (r) {
           const bar = r.look ? "Applied tabnap's look." + (r.new_window ? " Opened a new iTerm2 window with tabs on the left: windows that were already open switch when iTerm2 restarts." : "")
             + (r.look_errors && r.look_errors.length ? ` <span class="note">Not everything applied: ${esc(r.look_errors.join("; "))}.</span>` : "")
@@ -320,6 +320,16 @@ async function renderChecks() {
         }
         rows.push({ok: !!r, t: "Set up iTerm2", d, a: r ? "" :
           button("iterm_setup_keep", "Keep my look", "Setting up…", "ghost") + button("iterm_setup", "Set up iTerm2", "Setting up…")});
+        if (s.agents.claude) {
+          const v = (it.version || "0").split(".").map(Number), recent = v[0] > 3 || (v[0] === 3 && (v[1] > 7 || (v[1] === 7 && (v[2] || 0) >= 10)));
+          const opened = (r && r.claude_integration) || claudeOpened;
+          rows.push({ok: it.claude_integration, warn: !it.claude_integration && opened, t: "Claude status in iTerm2",
+            d: it.claude_integration ? "On. Each Claude tab shows whether it's working, waiting for you or idle."
+               : !recent ? `Needs iTerm2 3.7.10 or newer (you have ${esc(it.version || "an older one")}): iTerm2 › Check for Updates.`
+               : opened ? "Follow the steps in iTerm2's setup window. This turns green when it's done."
+               : "iTerm2 shows each Claude tab as working, waiting for you or idle, and offers to resume conversations after a restart. Opens iTerm2's own setup.",
+            a: it.claude_integration || !recent ? "" : button("iterm_claude", opened ? "Open again" : "Turn on", "Opening…")});
+        }
       }
     }
   }

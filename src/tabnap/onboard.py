@@ -36,6 +36,8 @@ def checks(connected):
         "job": dict(job),
         "agents": {name: bool(find_binary(name)) for name in ("claude", "codex")},
         "iterm": {"installed": wizard.iterm_installed(), "api": mac and wizard.iterm_api_enabled(),
+                  "version": ".".join(map(str, wizard.iterm_version())),
+                  "claude_integration": mac and wizard.iterm_claude_integration(),
                   "running": iterm_on, "package": package, "connected": "iterm" in connected},
         "tmux": {"installed": bool(shutil.which("tmux")), "configured": tmux_set, "connected": "tmux" in connected},
     }

@@ -394,6 +394,17 @@ class SurviveReboot(unittest.TestCase):
         self.assertEqual((hib["session_id"], hib["command"], hib["reason"]), ("s1", "claude --resume s1", "reboot"))
         self.assertNotIn("fake:1", self.e.state["awake"])
 
+    def test_after_a_reboot_the_resume_command_is_pretyped_unless_the_terminal_offers_resume(self):
+        for offers, typed in ((False, True), (True, False)):
+            self.e.state["awake"]["fake:1"] = dict(self.rec, seen_at=1000)
+            self.term.sent = []
+            with mock.patch("tabnap.engine.procs.boot_time", return_value=2000), \
+                    mock.patch.object(self.term, "shell_ready", mock.AsyncMock(return_value=True), create=True), \
+                    mock.patch.object(self.term, "offers_resume", return_value=offers, create=True):
+                asyncio.run(self.e.agent_gone(self.pane))
+            self.assertEqual(any("claude --resume s1" in t for t in self.term.sent), typed)
+            self.assertEqual(self.e.state["tabs"]["fake:1"]["reason"], "reboot")  # Wake works either way
+
     def test_agent_quit_while_machine_stayed_up_is_forgotten(self):
         self.e.state["awake"]["fake:1"] = dict(self.rec, seen_at=3000)
         with mock.patch("tabnap.engine.procs.boot_time", return_value=2000):

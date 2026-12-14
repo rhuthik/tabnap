@@ -53,6 +53,59 @@ class ITermTest(unittest.TestCase):
                 asyncio.run(t.start(SimpleNamespace()))
         old_ws.close.assert_awaited_once()
 
+    def test_reconnect_drops_the_cached_app(self):
+        # iterm2 caches App with the connection that built it; reused after iTerm2 restarts, it refreshes
+        # over the dead socket and every reconnect fails.
+        t = ITerm(Config())
+        iterm2.app.App.instance = SimpleNamespace(stale=True)
+        got = {}
+
+        async def get_app(conn):
+            got["cached"] = iterm2.app.App.instance
+            raise RuntimeError("stop")
+        try:
+            with mock.patch.object(iterm_mod, "iterm_running", return_value=True), \
+                    mock.patch.object(ITerm, "cookie_via_app", return_value=True), \
+                    mock.patch.object(iterm2.Connection, "async_create", mock.AsyncMock()), \
+                    mock.patch.object(iterm2, "async_get_app", get_app):
+                with self.assertRaises(RuntimeError):
+                    asyncio.run(t.start(SimpleNamespace()))
+        finally:
+            iterm2.app.App.instance = None
+        self.assertIsNone(got["cached"])
+
+    def test_native_status_replaces_the_working_glyph(self):
+        # With iTerm2's Claude Code integration the tab already shows a working dot: no ● from us.
+        from tabnap.terminals.base import Look
+        t = ITerm(Config())
+        s = SimpleNamespace(session_id="s1")
+        t.session = lambda pane: s
+        t.call = mock.AsyncMock(return_value={"status": "working", "detail": "x"})
+        asyncio.run(t.agent_status(SimpleNamespace()))
+        self.assertIn("s1", t.native)
+        t.looks = {"s1": Look(state="working", title="Fix it")}
+        t.app = SimpleNamespace(get_session_by_id=lambda sid: s)
+        t.set_name = mock.AsyncMock()
+
+        async def one_pass():
+            t.up = True
+            task = asyncio.ensure_future(t.run_spinner())
+            await asyncio.sleep(0.05)
+            t.up = False
+            task.cancel()
+        asyncio.run(one_pass())
+        t.set_name.assert_not_awaited()
+        t.call = mock.AsyncMock(return_value={})  # integration gone: the glyph comes back
+        asyncio.run(t.agent_status(SimpleNamespace()))
+        self.assertNotIn("s1", t.native)
+
+    def test_group_blink_left_to_iterm_when_it_marks_groups(self):
+        t = ITerm(Config())
+        t.native_group_attention = True
+        t.find_group = mock.Mock()
+        asyncio.run(t.pulse_group("g1", "oncall", True))
+        t.find_group.assert_not_called()
+
     def test_cookie_comes_from_the_app_and_waits_for_the_prompt(self):
         import os
         import tempfile

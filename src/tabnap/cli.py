@@ -172,18 +172,26 @@ def cmd_app(page=""):
     print({"app": "Opened the Tabnap window.", "browser": "Opened tabnap in your browser."}.get(how, "tabnap isn't running; try tabnap start."))
 
 
-def wait_for_daemon(seconds=15):
+def wait_for_daemon(seconds=15, progress=""):
+    """Wait until the daemon answers. With `progress`, show it with a seconds counter on one line."""
     import time
-    for _ in range(seconds * 4):
-        info = daemon_info()
-        if info:
-            try:
-                api("/api/state", method="GET", timeout=3)
-                return info
-            except SystemExit:
-                pass
-        time.sleep(0.25)
-    return None
+    start = time.time()
+    try:
+        while time.time() - start < seconds:
+            info = daemon_info()
+            if info:
+                try:
+                    api("/api/state", method="GET", timeout=3)
+                    return info
+                except SystemExit:
+                    pass
+            if progress and sys.stdout.isatty():
+                print(f"\r{progress}… {int(time.time() - start)}s", end="", flush=True)
+            time.sleep(0.25)
+        return None
+    finally:
+        if progress and sys.stdout.isatty():
+            print("\r\033[K", end="", flush=True)
 
 
 def cmd_onboard():
@@ -192,14 +200,16 @@ def cmd_onboard():
     if not macapp.available():
         from tabnap import wizard
         return wizard.run()
+    print("      Starting the background service…", flush=True)
     path = service.install()
-    print(f"tabnap is running and starts at login ({path}).")
+    print(f"      tabnap is running and starts at login ({path}).")
+    print("      Building the Tabnap app…", flush=True)
     app = macapp.install()
-    print(f"Installed {app}.")
-    if not wait_for_daemon():
+    print(f"      Installed {app}.")
+    if not wait_for_daemon(progress="      Waiting for tabnap to answer"):
         raise SystemExit(f"tabnap didn't start; see {LOG_FILE}")
     macapp.open_page("onboard")
-    print("Opened the setup window. You can reopen it any time with: tabnap app")
+    print("      Opened the setup window: carry on there. Reopen it any time with: tabnap app")
 
 
 def cmd_update(check_only=False):

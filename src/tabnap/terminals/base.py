@@ -67,6 +67,10 @@ class Terminal:
     async def shell_ready(self, pane):
         return False
 
+    def offers_resume(self, agent):
+        """Whether the terminal itself offers to resume `agent`'s conversation in a tab a reboot emptied."""
+        return False
+
     async def send(self, pane, text):
         """Type text into the pane. \\x03 (Ctrl-C), \\x15 (Ctrl-U) and \\r (Enter) are keys."""
 
