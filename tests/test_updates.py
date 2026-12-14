@@ -58,8 +58,44 @@ class HowInstalled(unittest.TestCase):
         self.assertEqual(argv[:3], ["/bin/uv", "tool", "install"])
         self.assertTrue(argv[-1].endswith("https://github.com/rhuthik/tabnap/archive/refs/tags/v0.3.0.tar.gz"))
         self.assertIsNone(updates.install_command("v0.3.0", "local"))
+        with mock.patch("tabnap.groups.find_binary", return_value="/bin/uv"):
+            argv = updates.install_command("v0.3.0", "uv", wheelhouse="/tmp/wh")
+        self.assertIn("--no-index", argv)  # from the release's wheelhouse: PyPI is never asked
+        self.assertEqual(argv[argv.index("--find-links") + 1], "/tmp/wh")
+        self.assertTrue(argv[-1].startswith("tabnap") and argv[-1].endswith("==0.3.0"))
         with self.assertRaises(ValueError):
             updates.install_command("main", "uv")
+
+
+class Wheelhouse(unittest.TestCase):
+    def tarball(self, members):
+        import tarfile
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "wh.tar.gz")
+        with tarfile.open(path, "w:gz") as tar:
+            for name, data in members.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        return open(path, "rb").read()
+
+    def fetch(self, body):
+        into = tempfile.mkdtemp()
+        with mock.patch("urllib.request.urlopen", return_value=io.BytesIO(body)):
+            return updates.fetch_wheelhouse("v0.3.0", into), into
+
+    def test_unpacks_the_wheels(self):
+        got, into = self.fetch(self.tarball({"wheelhouse/tabnap-0.3.0-py3-none-any.whl": b"x"}))
+        self.assertEqual(got, os.path.join(into, "wheelhouse"))
+
+    def test_refuses_paths_out_of_the_folder(self):
+        got, into = self.fetch(self.tarball({"../evil.whl": b"x"}))
+        self.assertIsNone(got)
+        self.assertFalse(os.path.exists(os.path.join(os.path.dirname(into), "evil.whl")))
+
+    def test_no_wheelhouse_on_the_release(self):
+        with mock.patch("urllib.request.urlopen", side_effect=urllib.error.HTTPError("u", 404, "nf", {}, None)):
+            self.assertIsNone(updates.fetch_wheelhouse("v0.3.0", tempfile.mkdtemp()))
 
 
 class AppBundle(unittest.TestCase):

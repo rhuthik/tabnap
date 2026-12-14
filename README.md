@@ -160,7 +160,7 @@ Once a day tabnap asks GitHub for its newest release (one request that carries o
 
 An install from a git checkout (`uv tool install -e .`) is left alone; update it with `git pull`.
 
-**Releasing** (maintainers): bump the version in `pyproject.toml` and `src/tabnap/__init__.py`, move the changelog's Unreleased notes under the version, then tag and publish a GitHub release named `vX.Y.Z` with those notes as its body. Everyone's tabnap picks it up within a day. If `macos/` changed, run `macos/build.sh` and commit its output first.
+**Releasing** (maintainers): bump the version in `pyproject.toml` and `src/tabnap/__init__.py`, move the changelog's Unreleased notes under the version, then tag and publish a GitHub release named `vX.Y.Z` with those notes as its body. CI (`.github/workflows/release.yml`) attaches `tabnap-wheelhouse.tar.gz` (`scripts/wheelhouse.sh`), which the installer and updates install from, so neither needs PyPI. Everyone's tabnap picks it up within a day. If `macos/` changed, run `macos/build.sh` and commit its output first.
 
 ## Uninstall
 

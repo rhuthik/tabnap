@@ -9,6 +9,8 @@ import os
 import re
 import subprocess
 import sys
+import tarfile
+import tempfile
 import tomllib
 import urllib.error
 import urllib.request
@@ -70,12 +72,37 @@ def how_installed(prefix=None):
     return "other"
 
 
-def install_command(tag, method):
-    """argv that installs release `tag`, or None when this install can't update itself."""
+def wheelhouse_url(tag):
+    return f"https://github.com/{REPO}/releases/download/{tag}/tabnap-wheelhouse.tar.gz"
+
+
+def fetch_wheelhouse(tag, into, timeout=120):
+    """Download and unpack release `tag`'s wheelhouse (tabnap and its dependencies, built by
+    scripts/wheelhouse.sh) into `into`. Returns the folder of wheels, or None if the release has none."""
+    try:
+        path = os.path.join(into, "wheelhouse.tar.gz")
+        req = urllib.request.Request(wheelhouse_url(tag), headers={"User-Agent": f"tabnap/{__version__}"})
+        with urllib.request.urlopen(req, timeout=timeout) as r, open(path, "wb") as out:
+            while chunk := r.read(1 << 16):
+                out.write(chunk)
+        with tarfile.open(path) as tar:
+            tar.extractall(into, filter="data")  # refuses absolute paths, links out, ..
+        folder = os.path.join(into, "wheelhouse")
+        return folder if any(f.endswith(".whl") for f in os.listdir(folder)) else None
+    except (OSError, tarfile.TarError, ValueError, TypeError):  # TypeError: Python < 3.11.4 has no filter=
+        return None
+
+
+def install_command(tag, method, wheelhouse=None):
+    """argv that installs release `tag` (from `wheelhouse` when given: no PyPI), or None when this install
+    can't update itself."""
     if not TAG_RE.match(tag or ""):
         raise ValueError(f"not a release tag: {tag!r}")
     from tabnap.groups import find_binary
     extra = "[iterm]" if sys.platform == "darwin" else ""
+    if wheelhouse and method == "uv" and find_binary("uv"):
+        return [find_binary("uv"), "tool", "install", "--force", "--python", "3.12", "--no-index",
+                "--find-links", wheelhouse, f"tabnap{extra}=={TAG_RE.match(tag).group(1)}"]
     # The tag's source archive, not git+https: a Mac without the developer tools has no git (its stand-in
     # pops an "install the command line tools" dialog and the install sits there).
     spec = f"tabnap{extra} @ https://github.com/{REPO}/archive/refs/tags/{tag}.tar.gz"
@@ -88,10 +115,12 @@ def install_command(tag, method):
 
 def install(tag, method=None, timeout=600):
     """Install release `tag`. Returns the installer's output; raises RuntimeError with it on failure."""
-    argv = install_command(tag, method or how_installed())
-    if not argv:
-        raise RuntimeError("this tabnap wasn't installed with uv or pipx, so it can't update itself")
-    out = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+    method = method or how_installed()
+    with tempfile.TemporaryDirectory(prefix="tabnap-update-") as tmp:
+        argv = install_command(tag, method, wheelhouse=fetch_wheelhouse(tag, tmp) if method == "uv" else None)
+        if not argv:
+            raise RuntimeError("this tabnap wasn't installed with uv or pipx, so it can't update itself")
+        out = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
     text = (out.stdout + out.stderr).strip()
     if out.returncode != 0:
         raise RuntimeError(text[-800:] or f"exit {out.returncode}")

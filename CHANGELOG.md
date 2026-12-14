@@ -15,10 +15,13 @@
 - **Set up iTerm2** gives the full look: tabs show the folder and the agent's status under the title
   (iTerm2's rich tab content), and a narrower tab bar. It then opens iTerm2's setup for its Claude Code
   integration if that isn't installed; the setup window has a row for it too.
-- The installer needs no git (a Mac without the developer tools has none, and its stand-in opens an
-  "install the command line tools" dialog that looked like a hang): tabnap comes as a source archive.
-  Updates use the release's archive too. The installer shows numbered steps with what each is doing,
-  and waiting for tabnap to start shows a seconds counter.
+- The installer is one command with no questions and no PyPI: it installs uv if needed (no prompt), then
+  tabnap and its dependencies from the release's wheelhouse on GitHub (`tabnap-wheelhouse.tar.gz`, built
+  by `scripts/wheelhouse.sh` and attached to each release by CI), with a download progress bar. On some
+  networks uv couldn't reach PyPI and the install failed after three timeouts. Updates use the wheelhouse
+  too. It needs no git (a Mac without the developer tools has none, and its stand-in opens an "install the
+  command line tools" dialog that looked like a hang), shows numbered steps, and waiting for tabnap to
+  start shows a seconds counter. Python is pinned to 3.12.
 
 ## 0.2.3 (2026-12-10)
 
