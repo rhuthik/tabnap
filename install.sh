@@ -46,6 +46,12 @@ else
   "$UV" tool install --force --refresh-package tabnap --python 3.12 "tabnap$EXTRA @ $SOURCE"
 fi
 
+# So new terminals find `tabnap` (uv may have come from Homebrew, which doesn't put ~/.local/bin on PATH).
+case ":$PATH:" in
+  *":$HOME/.local/bin:"*) ;;
+  *) "$UV" tool update-shell >/dev/null 2>&1 && hint "Added ~/.local/bin to your PATH: new terminals find tabnap." || true ;;
+esac
+
 TABNAP="$(command -v tabnap || true)"
 [ -n "$TABNAP" ] || TABNAP="$HOME/.local/bin/tabnap"
 if [ ! -x "$TABNAP" ]; then

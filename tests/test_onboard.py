@@ -48,5 +48,18 @@ class Signature(unittest.TestCase):
             onboard.check_signature("/x/iTerm.app")
 
 
+class TmuxOnAFreshAccount(unittest.TestCase):
+    def test_creates_the_config_folder(self):
+        import os
+        import tempfile
+        from tabnap import wizard
+        home = tempfile.mkdtemp()
+        with mock.patch.object(wizard, "CONFIG_FILE", os.path.join(home, ".config/tabnap/config.toml")), \
+                mock.patch.object(wizard, "HOME", home), mock.patch("subprocess.run"):
+            conf = wizard.setup_tmux("/bin/tabnap")
+        self.assertTrue(os.path.exists(os.path.join(home, ".config/tabnap/tabnap.tmux")))
+        self.assertIn(wizard.TMUX_LINE_TAG, open(conf).read())
+
+
 if __name__ == "__main__":
     unittest.main()

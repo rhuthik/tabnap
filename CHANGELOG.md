@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.2.5 (2026-12-14)
+
+- tmux **Set up** in the setup window works on a fresh account. It failed with "No such file or directory:
+  ~/.config/tabnap/tabnap.tmux" because that folder didn't exist yet.
+- The installer puts ~/.local/bin on your PATH when it isn't (uv from Homebrew doesn't), so new terminals
+  find `tabnap`.
+
 ## 0.2.4 (2026-12-14)
 
 - Works with iTerm2 3.7.10. tabnap reconnects after iTerm2 restarts (an update, say). Before, it kept

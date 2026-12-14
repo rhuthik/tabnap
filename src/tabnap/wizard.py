@@ -52,6 +52,7 @@ def tmux_conf_path():
 def setup_tmux(exe):
     from tabnap.terminals.tmux import SNIPPET
     snippet = os.path.join(os.path.dirname(CONFIG_FILE), "tabnap.tmux")
+    os.makedirs(os.path.dirname(snippet), exist_ok=True)  # a fresh account has no ~/.config/tabnap yet
     with open(snippet, "w") as fh:
         fh.write(SNIPPET.replace("{tabnap}", exe))
     conf = tmux_conf_path()
